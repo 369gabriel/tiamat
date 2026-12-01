@@ -67,8 +67,6 @@ class ChampSelectView:
     action: str  # "declare", "ban", "pick", "finalize" or ""
     deadline_ms: int | None  # epoch milliseconds when the current phase ends
     team: tuple
-    my_bans: tuple
-    their_bans: tuple
     unmatched: tuple = ()  # TeamMembers whose slot in the team is unknown
     rank_queue: str = "SOLO/DUO"
 
@@ -265,7 +263,6 @@ def build_champ_select_view(
 
     local_cell = session.get("localPlayerCellId")
     team = session.get("myTeam", []) or []
-    team_cells = {player.get("cellId") for player in team}
     actions = [
         action
         for group in session.get("actions", []) or []
@@ -304,27 +301,10 @@ def build_champ_select_view(
             )
         )
 
-    bans = session.get("bans") or {}
-    my_ban_ids = [champion_id for champion_id in bans.get("myTeamBans", []) or [] if champion_id > 0]
-    their_ban_ids = [champion_id for champion_id in bans.get("theirTeamBans", []) or [] if champion_id > 0]
-    if not my_ban_ids and not their_ban_ids:
-        for action in actions:
-            if action.get("type") != "ban" or not action.get("completed"):
-                continue
-            champion_id = action.get("championId") or 0
-            if champion_id <= 0:
-                continue
-            if action.get("actorCellId") in team_cells:
-                my_ban_ids.append(champion_id)
-            else:
-                their_ban_ids.append(champion_id)
-
     return ChampSelectView(
         action=_current_action(session),
         deadline_ms=_deadline(session, now_ms),
         team=tuple(members),
-        my_bans=tuple(_champion_name(champions, champion_id) for champion_id in my_ban_ids),
-        their_bans=tuple(_champion_name(champions, champion_id) for champion_id in their_ban_ids),
         unmatched=tuple(
             TeamMember(None, "", riot_id, None, "", False, **rank_fields(puuid, riot_id))
             for riot_id, puuid in unmatched

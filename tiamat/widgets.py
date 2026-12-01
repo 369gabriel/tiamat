@@ -7,8 +7,11 @@ from rich.console import Console, Group
 from rich.table import Table
 from rich.text import Text
 from textual.app import ComposeResult
+from textual.binding import Binding
+from textual.geometry import Size
+from textual.layouts.vertical import VerticalLayout
 from textual.message import Message
-from textual.widgets import Label, ListItem, Static
+from textual.widgets import Label, ListItem, ListView, Static
 
 from ClientState import DISCONNECTED
 
@@ -45,13 +48,50 @@ FEATURES = (
     Feature(12, "GAME TOOLS", "Restart Client UX", "Restarts the League Client interface without closing the game.", destructive=True),
     Feature(13, "SOCIAL", "Disconnect Chat", "Appears offline by suspending the Riot chat connection.", "toggle"),
     Feature(14, "SOCIAL", "Remove All Friends", "Permanently removes every friend from the account.", destructive=True),
-    Feature(15, "SETTINGS", "Configuration", "Configures Multi-Search, automation delays, notifications and updates.", "configure"),
+    Feature(15, "SETTINGS", "Configuration", "Configures Multi-Search, automation delays, notifications, updates and the footer.", "configure"),
     Feature(16, "SETTINGS", "Help", "Lists every module, what it does and its controls.", "info"),
 )
 
+# Solid triangles: common Windows terminal fonts lack a matching thin pair.
+EXPANDED_ARROW = "▾"
+COLLAPSED_ARROW = "▸"
+CATEGORIES = tuple(dict.fromkeys(feature.category for feature in FEATURES))
 MAX_FEATURE_NUMBER = max(feature.number for feature in FEATURES)
 # Modules that work without a League Client connection.
 OFFLINE_FEATURES = frozenset({15, 16})
+
+# Categories shown in the right-hand column when the menu has two columns.
+RIGHT_COLUMN_CATEGORIES = frozenset({"GAME TOOLS", "SOCIAL", "SETTINGS"})
+COLUMN_GUTTER = 2
+# Narrower than this, a module name and its state no longer fit in half the menu.
+MIN_TWO_COLUMN_WIDTH = 72
+COMPACT_WIDTH = 85
+# Rows used above the menu: header, panel padding and panel heading.
+MENU_CHROME_ROWS = 6
+FOOTER_ROWS = 2
+# Without the footer, this is kept free for the number shortcut bar.
+SHORTCUT_BAR_ROWS = 1
+
+
+def _menu_rows(features):
+    """Rows needed by the modules and their headings, and gaps between groups."""
+    categories = len({feature.category for feature in features})
+    return len(features) + categories, categories - 1
+
+
+def menu_layout(width, height, show_footer=True):
+    """Return ``(two_columns, spaced)`` for a terminal size."""
+    bottom_rows = FOOTER_ROWS if show_footer else SHORTCUT_BAR_ROWS
+    available = height - MENU_CHROME_ROWS - bottom_rows
+    rows, gaps = _menu_rows(FEATURES)
+    two_columns = width >= MIN_TWO_COLUMN_WIDTH and (
+        width <= COMPACT_WIDTH or available < rows
+    )
+    if two_columns:
+        right = [f for f in FEATURES if f.category in RIGHT_COLUMN_CATEGORIES]
+        left = [f for f in FEATURES if f.category not in RIGHT_COLUMN_CATEGORIES]
+        return True, available >= max(sum(_menu_rows(left)), sum(_menu_rows(right)))
+    return False, available >= rows + gaps
 
 
 def feature_controls(feature):
@@ -71,8 +111,34 @@ def feature_controls(feature):
 
 
 class CategoryItem(ListItem):
-    def __init__(self, title):
-        super().__init__(Static(title, classes="category-label"), disabled=True, classes="category-item")
+    """A section heading; clicking it collapses or expands the section."""
+
+    class ToggleRequested(Message):
+        def __init__(self, category):
+            super().__init__()
+            self.category = category
+
+    def __init__(self, title, collapsed=False):
+        self.category = title
+        self.collapsed = collapsed
+        super().__init__(classes="category-item")
+
+    def compose(self) -> ComposeResult:
+        yield Static(self.category, classes="category-label")
+        yield Static(self._button_text(), classes="category-toggle")
+
+    def _button_text(self):
+        return COLLAPSED_ARROW if self.collapsed else EXPANDED_ARROW
+
+    def set_collapsed(self, collapsed):
+        self.collapsed = collapsed
+        self.query_one(".category-toggle", Static).update(self._button_text())
+
+    def on_click(self, event):
+        # Skip ListItem's own handler, which would highlight and open the row.
+        event.stop()
+        event.prevent_default()
+        self.post_message(self.ToggleRequested(self.category))
 
 
 class FeatureItem(ListItem):
@@ -81,9 +147,11 @@ class FeatureItem(ListItem):
             super().__init__()
             self.feature_number = feature_number
 
-    def __init__(self, feature):
+    def __init__(self, feature, collapsed=False):
         self.feature = feature
+        self.category = feature.category
         super().__init__(id=f"feature-{feature.number}", classes="feature-item")
+        self.display = not collapsed
 
     def compose(self) -> ComposeResult:
         yield Label(f"{self.feature.number:>2}  {self.feature.title}", classes="feature-name")
@@ -94,6 +162,146 @@ class FeatureItem(ListItem):
             event.stop()
             self.suppress_click()
             self.post_message(self.ToggleRequested(self.feature.number))
+
+
+def _in_right_column(item):
+    return item.category in RIGHT_COLUMN_CATEGORIES
+
+
+class TwoColumnLayout(VerticalLayout):
+    """Stacks items vertically, then moves the right-hand ones up beside the rest."""
+
+    name = "two-column"
+
+    def arrange(self, parent, children, size, greedy=True):
+        column_width = max(1, (size.width - COLUMN_GUTTER) // 2)
+        placements = super().arrange(
+            parent, children, Size(column_width, size.height), greedy
+        )
+        top = next(
+            (p.region.y for p in placements if _in_right_column(p.widget)), 0
+        )
+        shift = (column_width + COLUMN_GUTTER, -top)
+        return [
+            p._replace(region=p.region.translate(shift))
+            if _in_right_column(p.widget)
+            else p
+            for p in placements
+        ]
+
+
+class FeatureList(ListView):
+    """The module menu: one flat list, drawn in one or two columns."""
+
+    BINDINGS = [
+        Binding("left", "cursor_column(False)", "Left column", show=False),
+        Binding("right", "cursor_column(True)", "Right column", show=False),
+    ]
+
+    two_columns = False
+    _two_column_layout = TwoColumnLayout()
+
+    @property
+    def layout(self):
+        # Styles only accept Textual's built-in layouts, so choose ours here.
+        return self._two_column_layout if self.two_columns else super().layout
+
+    def on_mount(self):
+        # The first heading of each column never needs a gap above it.
+        seen = set()
+        for item in self.query(CategoryItem):
+            column = _in_right_column(item)
+            item.set_class(column not in seen, "column-start")
+            seen.add(column)
+
+    def set_menu_layout(self, two_columns, spaced):
+        self.set_class(spaced, "spaced")
+        self.set_class(two_columns, "two-columns")
+        if two_columns != self.two_columns:
+            self.two_columns = two_columns
+            self.refresh(layout=True)
+        self.call_after_refresh(self._show_highlighted)
+
+    def _show_highlighted(self):
+        if self.highlighted_child is not None:
+            self.scroll_to_widget(self.highlighted_child, animate=False)
+
+    def _category_heading(self, category):
+        return next(
+            item for item in self.query(CategoryItem) if item.category == category
+        )
+
+    def is_collapsed(self, category):
+        return self._category_heading(category).collapsed
+
+    def set_collapsed(self, category, collapsed):
+        """Hide or show a section, keeping the highlight on a visible row."""
+        heading = self._category_heading(category)
+        modules = [
+            item for item in self.query(FeatureItem) if item.category == category
+        ]
+        current = self.highlighted_child
+        heading.set_collapsed(collapsed)
+        for item in modules:
+            item.display = not collapsed
+        if collapsed and current in modules:
+            self.highlight(heading)
+        elif not collapsed and current is heading:
+            self.highlight(modules[0])
+        else:
+            return
+        self.call_after_refresh(self._show_highlighted)
+
+    def highlight(self, item):
+        """Highlight a row, or its heading while its section is collapsed."""
+        if not self._selectable(item):
+            item = self._category_heading(item.category)
+        self.index = self.children.index(item)
+
+    @staticmethod
+    def _selectable(item):
+        # A heading can be reached only while it stands in for its modules.
+        return item.collapsed if isinstance(item, CategoryItem) else item.display
+
+    def _column(self, right):
+        return [
+            item
+            for item in self.children
+            if self._selectable(item) and _in_right_column(item) == right
+        ]
+
+    def _move(self, step):
+        current = self.highlighted_child
+        if current is None:
+            return
+        if self.two_columns:
+            rows = self._column(_in_right_column(current))
+        else:
+            rows = [item for item in self.children if self._selectable(item)]
+        position = rows.index(current) + step
+        if 0 <= position < len(rows):
+            self.index = self.children.index(rows[position])
+
+    def action_cursor_down(self):
+        self._move(1)
+
+    def action_cursor_up(self):
+        self._move(-1)
+
+    def action_cursor_column(self, right):
+        """Highlight the closest row in the other column."""
+        current = self.highlighted_child
+        if (
+            not self.two_columns
+            or current is None
+            or _in_right_column(current) == right
+        ):
+            return
+        row = current.virtual_region.y
+        target = min(
+            self._column(right), key=lambda item: abs(item.virtual_region.y - row)
+        )
+        self.index = self.children.index(target)
 
 
 def _heading(title, detail=None, style=f"bold {TEXT}"):
@@ -301,13 +509,6 @@ def _render_champ_select(snapshot, now_ms):
         parts += [Text(""), _picks_table(view, header)]
     else:
         parts.append(_team_table(view, header))
-
-    if view.my_bans or view.their_bans:
-        bans = Text("BANS  ", style=header)
-        bans.append("  ".join(view.my_bans) or "—", style=TEXT)
-        bans.append("   ·   ", style=MUTED)
-        bans.append("  ".join(view.their_bans) or "—", style=ACCENT)
-        parts += [Text(""), bans]
 
     return parts
 

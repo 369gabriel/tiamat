@@ -111,7 +111,7 @@ def test_hidden_names_match_by_puuid_and_never_guess_the_rest():
     assert unmatched_players == [("Mystery#X", "other")]
 
 
-def test_champ_select_view_reports_lock_hover_bans_and_deadline():
+def test_champ_select_view_reports_lock_hover_and_deadline():
     view = build_champ_select_view(
         champ_select_session(),
         {0: ("Top#1", "p0"), 2: ("Me#BR1", "p2")},
@@ -126,8 +126,6 @@ def test_champ_select_view_reports_lock_hover_bans_and_deadline():
     assert (top.position, top.name, top.champion, top.state) == ("TOP", "Top#1", "Ahri", "locked")
     assert (jungle.position, jungle.name, jungle.champion, jungle.state) == ("JGL", None, "Lux", "hover")
     assert (mid.champion, mid.state, mid.is_local) == ("Zed", "hover", True)
-    assert view.my_bans == ("Yasuo",)
-    assert view.their_bans == ("Yone",)
     assert (top.rank, top.rank_loaded) == (GOLD_TWO, True)
     assert (jungle.rank, jungle.rank_loaded) == (None, True)  # unranked, ranked by team puuid
     assert mid.rank_loaded is False
@@ -159,7 +157,9 @@ def test_champ_select_render_shows_team_and_countdown():
     assert "hidden" in text
     assert "PICKS" not in text
     assert "Ahri" in text and "Lux" in text
-    assert "Yasuo" in text and "Yone" in text
+    # The session has completed bans, but the panel does not list them.
+    assert "BANS" not in text
+    assert "Yasuo" not in text and "Yone" not in text
 
 
 def test_hidden_names_list_every_chat_player_and_picks_separately():

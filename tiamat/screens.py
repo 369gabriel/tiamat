@@ -262,11 +262,19 @@ class SettingsScreen(DialogScreen):
         "notify-error": True,
     }
 
-    def __init__(self, provider, delays, notifications=None, check_updates=True):
+    def __init__(
+        self,
+        provider,
+        delays,
+        notifications=None,
+        check_updates=True,
+        show_footer=True,
+    ):
         super().__init__()
         self.provider = provider
         self.delays = delays
         self.check_updates = check_updates
+        self.show_footer = show_footer
         self.notifications = notifications or dict(
             info=True, warning=True, error=True
         )
@@ -316,6 +324,10 @@ class SettingsScreen(DialogScreen):
             with Horizontal(classes="setting-row"):
                 yield Label("Check on startup", classes="setting-name")
                 yield ToggleSwitch(self.check_updates, id="check-updates")
+            yield Label("INTERFACE", classes="settings-section")
+            with Horizontal(classes="setting-row"):
+                yield Label("Show footer", classes="setting-name")
+                yield ToggleSwitch(self.show_footer, id="show-footer")
             with Horizontal(classes="dialog-actions"):
                 yield Button("Reset", id="reset", compact=True)
                 yield Button("Cancel", id="cancel", compact=True)
@@ -335,6 +347,7 @@ class SettingsScreen(DialogScreen):
             for toggle_id, value in self.DEFAULT_NOTIFICATIONS.items():
                 self.query_one(f"#{toggle_id}", ToggleSwitch).value = value
             self.query_one("#check-updates", ToggleSwitch).value = True
+            self.query_one("#show-footer", ToggleSwitch).value = True
             self.query_one("#reveal-provider", Select).focus()
             return
         self.dismiss(
@@ -356,6 +369,7 @@ class SettingsScreen(DialogScreen):
                 "check_updates": self.query_one(
                     "#check-updates", ToggleSwitch
                 ).value,
+                "show_footer": self.query_one("#show-footer", ToggleSwitch).value,
             }
         )
 
@@ -679,8 +693,12 @@ class SearchScreen(DialogScreen):
 class HelpScreen(DialogScreen):
     KEYBOARD = (
         ("up / down  j / k", "navigate modules"),
+        ("left / right  h / l", "switch columns, when there are two"),
         ("enter", "open the highlighted module"),
         ("space", "toggle the highlighted module"),
+        ("c", "collapse or expand the current section"),
+        ("enter / space on ▸", "expand a collapsed section"),
+        ("click a section heading", "collapse or expand it"),
         ("number + enter", "open a module by number"),
         ("/", "filter modules"),
         ("?", "show this help"),

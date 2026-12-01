@@ -81,14 +81,17 @@ uv run pytest
 | Key | Action |
 | --- | --- |
 | `Up` / `Down` or `j` / `k` | Navigate modules |
+| `Left` / `Right` or `h` / `l` | Switch columns when the menu shows two |
 | `Enter` | Open or run the selected module |
 | `Space` | Toggle the selected automation |
+| `c` | Collapse or expand the current section |
 | `/` | Search modules |
 | `1` through `15`, then `Enter` | Open or run a module directly |
 | `99`, then `Enter` or `q` | Exit |
 | `Esc` | Close a form or confirmation |
 | Left click | Open or run a module |
 | Right click | Toggle an automation |
+| Click a section heading (`▾` / `▸`) | Collapse or expand the section |
 
 
 ### Module Guide
@@ -116,7 +119,7 @@ Configuration forms validate input inline. Destructive actions require confirmat
 
 Ragequeue supports League queues plus TFT Normal, Ranked, Hyper Roll, and Double Up.
 
-Configuration supports Porofessor, OP.GG, and U.GG for Multi-Search, plus independent `0-2s` delays for Auto Accept, Instalock, and AutoBan.
+Configuration supports Porofessor, OP.GG, and U.GG for Multi-Search, plus independent `0-2s` delays for Auto Accept, Instalock, and AutoBan. The footer with the key hints can be hidden there too; press `?` to see the keys at any time.
 
 Instalock lets you select a main champion and an optional fallback. The fallback is disabled by default and can be cleared by selecting **Disabled**. If neither champion is available, Tiamat notifies you to pick manually.
 

@@ -15,15 +15,10 @@ Screen {
 }
 
 #header {
+    align-horizontal: right;
     height: 3;
     padding: 1 2 0 2;
     border-bottom: solid $border;
-}
-
-#brand {
-    width: 1fr;
-    color: $accent;
-    text-style: bold;
 }
 
 #version {
@@ -74,18 +69,41 @@ Screen {
 }
 
 .category-item {
-    height: 2;
-    padding: 1 1 0 1;
+    layout: horizontal;
+    height: 1;
+    padding: 0 1;
     background: transparent;
     color: $muted;
 }
 
+/* A margin, so that highlighting a heading does not colour the gap above it. */
+.spaced .category-item {
+    margin-top: 1;
+}
+
+.spaced .category-item:first-child,
+.spaced.two-columns .category-item.column-start {
+    margin-top: 0;
+}
+
 .category-label {
+    width: auto;
     text-style: bold;
 }
 
+.category-toggle {
+    width: 1;
+    margin-left: 1;
+}
+
+.category-item.-hovered {
+    background: $surface;
+    color: $text;
+}
+
 .feature-item {
-    height: 2;
+    layout: horizontal;
+    height: 1;
     padding: 0 1;
     background: transparent;
 }
@@ -94,21 +112,26 @@ Screen {
     background: $surface;
 }
 
+.category-item.-highlight,
 .feature-item.-highlight {
     background: $elevated;
     color: $text;
     border-left: thick $accent;
-    padding-left: 0;
+    padding: 0 1 0 0;
 }
 
 .feature-name {
-    width: 1fr;
+    width: auto;
 }
 
 .feature-state {
-    width: auto;
+    width: 1fr;
+    height: 1;
+    padding-left: 1;
     color: $muted;
     text-align: right;
+    text-wrap: nowrap;
+    text-overflow: ellipsis;
 }
 
 .feature-state.state-active {
@@ -127,7 +150,7 @@ Screen {
 
 #shortcut-bar {
     display: none;
-    height: 1;
+    height: 2;
     padding: 0 2;
     background: $elevated;
     color: $text;
@@ -135,6 +158,19 @@ Screen {
 
 .entering-shortcut #shortcut-bar {
     display: block;
+}
+
+/* The shortcut bar takes the key bar's place so the menu keeps its height. */
+.entering-shortcut #keybar {
+    display: none;
+}
+
+.no-footer #keybar {
+    display: none;
+}
+
+.no-footer #shortcut-bar {
+    height: 1;
 }
 
 #keybar {
@@ -336,12 +372,14 @@ DialogScreen {
     display: none;
 }
 
-.compact #module-panel {
+.compact #module-panel,
+.wide-menu #module-panel {
     width: 100%;
     border-right: none;
 }
 
-.compact #detail-panel {
+.compact #detail-panel,
+.wide-menu #detail-panel {
     display: none;
 }
 

@@ -42,6 +42,10 @@ DEFAULT_CONFIG = {
     "updates": {
         "check_on_startup": True,
     },
+    "interface": {
+        "show_footer": True,
+        "collapsed_sections": [],
+    },
     "ragequeue": {
         "enabled": False,
         "queue_id": 420,

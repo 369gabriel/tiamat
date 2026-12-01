@@ -37,13 +37,20 @@ from StatusChanger import change_status
 from Updater import check_for_update
 from version import __version__
 from widgets import (
+    CATEGORIES,
+    COMPACT_WIDTH,
     FEATURES,
     MAX_FEATURE_NUMBER,
     OFFLINE_FEATURES,
     CategoryItem,
     FeatureItem,
+    FeatureList,
     LivePanel,
+    menu_layout,
 )
+
+
+CONNECTION_POLL_SECONDS = 2
 
 
 class TiamatApp(App):
@@ -81,35 +88,40 @@ class TiamatApp(App):
 
     def compose(self) -> ComposeResult:
         with Horizontal(id="header"):
-            yield Static("tiamat", id="brand")
             yield Static(f"v{__version__}", id="version")
             yield Static(self.account_text, id="connection")
 
+        collapsed = self.collapsed_sections()
         feature_items = []
         category = None
         for feature in FEATURES:
             if feature.category != category:
                 category = feature.category
-                feature_items.append(CategoryItem(category))
-            feature_items.append(FeatureItem(feature))
+                feature_items.append(CategoryItem(category, category in collapsed))
+            feature_items.append(FeatureItem(feature, category in collapsed))
+        # Start on the first module, or on its heading if that is collapsed.
+        initial_index = 0 if CATEGORIES[0] in collapsed else 1
 
         with Horizontal(id="workspace"):
             with Vertical(id="module-panel"):
                 yield Static("MODULES", classes="panel-heading")
-                yield ListView(*feature_items, initial_index=1, id="feature-list")
+                yield FeatureList(
+                    *feature_items, initial_index=initial_index, id="feature-list"
+                )
             with Vertical(id="detail-panel"):
                 yield Static("LIVE", classes="panel-heading")
                 yield LivePanel(id="live-panel")
 
         yield Static("", id="shortcut-bar")
         yield Static(
-            "up/down navigate   enter open   space toggle   / filter   ? help   q quit\n"
-            "left click open   right click toggle",
+            "arrows navigate   enter open   space toggle   / filter   ? help   q quit\n"
+            "left click open   right click toggle   c collapse section",
             id="keybar",
         )
 
     def on_mount(self):
         self._ui_thread_id = threading.get_ident()
+        self.update_layout(self.size)
         self.refresh_feature_states()
         self.show_feature(1)
         self.add_activity("system", "Tiamat started")
@@ -159,7 +171,43 @@ class TiamatApp(App):
             webbrowser.open(self.update_url)
 
     def on_resize(self, event):
-        self.set_class(event.size.width <= 85, "compact")
+        self.update_layout(event.size)
+
+    def footer_enabled(self):
+        return bool(self.config.get("interface", {}).get("show_footer", True))
+
+    def collapsed_sections(self):
+        saved = self.config.get("interface", {}).get("collapsed_sections", [])
+        if not isinstance(saved, list):
+            return []
+        return [category for category in CATEGORIES if category in saved]
+
+    def set_section_collapsed(self, category, collapsed):
+        feature_list = self.query_one("#feature-list", FeatureList)
+        if feature_list.is_collapsed(category) == collapsed:
+            return
+        feature_list.set_collapsed(category, collapsed)
+        self.config.setdefault("interface", {})["collapsed_sections"] = [
+            name for name in CATEGORIES if feature_list.is_collapsed(name)
+        ]
+        save_config(self.config)
+
+    def toggle_section(self, category):
+        feature_list = self.query_one("#feature-list", FeatureList)
+        self.set_section_collapsed(category, not feature_list.is_collapsed(category))
+
+    def on_category_item_toggle_requested(self, message):
+        self.toggle_section(message.category)
+
+    def update_layout(self, size):
+        self.set_class(size.width <= COMPACT_WIDTH, "compact")
+        show_footer = self.footer_enabled()
+        self.set_class(not show_footer, "no-footer")
+        two_columns, spaced = menu_layout(size.width, size.height, show_footer)
+        # Two columns take the full width, so the live panel is hidden.
+        self.set_class(two_columns, "wide-menu")
+        for feature_list in self.query(FeatureList):
+            feature_list.set_menu_layout(two_columns, spaced)
 
     def on_unmount(self):
         self._stopping = True
@@ -170,6 +218,9 @@ class TiamatApp(App):
 
     def connection_loop(self):
         previous_credentials = (None, None)
+        api = None
+        account_text = None
+        chat = None
         while not self._stopping:
             port, token = find_league_client_credentials()
             credentials = (port, token) if port and token else (None, None)
@@ -187,7 +238,10 @@ class TiamatApp(App):
                             f"Chat status unavailable: {error}",
                         )
                     self.call_from_thread(
-                        self.client_connected, account_text, chat, api
+                        self.client_connected,
+                        account_text or "League Client connected",
+                        chat,
+                        api,
                     )
                 except Exception as error:
                     self.call_from_thread(
@@ -196,23 +250,52 @@ class TiamatApp(App):
                     credentials = (None, None)
             elif previous_credentials != (None, None) and credentials == (None, None):
                 self.call_from_thread(self.client_disconnected)
+            elif credentials != (None, None):
+                # The client accepts connections before the account and chat are
+                # ready, so keep asking for whichever one is still missing.
+                if account_text is None:
+                    try:
+                        account_text = self.read_account_text(api)
+                    except Exception:
+                        account_text = None
+                    if account_text is not None:
+                        self.call_from_thread(self.show_account, account_text)
+                if chat is None:
+                    try:
+                        chat = Chat(api)
+                    except Exception:
+                        # Already reported when the client connected.
+                        chat = None
+                    if chat is not None:
+                        self.call_from_thread(self.chat_available, chat)
             previous_credentials = credentials
-            time.sleep(2)
+            time.sleep(CONNECTION_POLL_SECONDS)
 
     @staticmethod
     def read_account_text(api):
+        """Return the account line, or ``None`` while nobody is signed in yet."""
         summoner_response = api.lcu_request(
             "GET", "/lol-summoner/v1/current-summoner", ""
         )
-        region_response = api.lcu_request("GET", "/riotclient/region-locale", "")
         if summoner_response.status_code != 200:
-            return "League Client connected"
+            return None
         summoner = summoner_response.json()
-        riot_id = f"{summoner.get('gameName', 'Unknown')}#{summoner.get('tagLine', 'Unknown')}"
+        if not summoner.get("gameName"):
+            return None
+        region_response = api.lcu_request("GET", "/riotclient/region-locale", "")
+        riot_id = f"{summoner['gameName']}#{summoner.get('tagLine', 'Unknown')}"
         region = ""
         if region_response.status_code == 200:
             region = region_response.json().get("webRegion", "").upper()
         return f"connected  {riot_id}" + (f"  {region}" if region else "")
+
+    def show_account(self, account_text):
+        self.account_text = account_text
+        self.query_one("#connection", Static).update(account_text)
+
+    def chat_available(self, chat):
+        self.chat = chat
+        self.refresh_feature_states()
 
     def client_connected(self, account_text, chat, api):
         self.connected = True
@@ -222,10 +305,8 @@ class TiamatApp(App):
         self.ragequeue.rengar = api
         self.client_state.attach(api)
         self.client_snapshot = ClientSnapshot(connected=True)
-        self.account_text = account_text
-        connection = self.query_one("#connection", Static)
-        connection.update(account_text)
-        connection.set_class(True, "connected")
+        self.show_account(account_text)
+        self.query_one("#connection", Static).set_class(True, "connected")
         self.add_activity("system", "Connected to League Client")
         self.refresh_feature_states()
         if not self._monitors_started:
@@ -379,6 +460,8 @@ class TiamatApp(App):
                 self._mouse_toggle_number = None
                 return
             self.activate_feature(number)
+        elif isinstance(event.item, CategoryItem):
+            self.toggle_section(event.item.category)
 
     def on_feature_item_toggle_requested(self, message):
         self._mouse_toggle_number = message.feature_number
@@ -407,14 +490,25 @@ class TiamatApp(App):
             number = int(self.shortcut_buffer)
             self.clear_shortcut()
             if 1 <= number <= MAX_FEATURE_NUMBER:
-                self.select_feature(number)
+                # Opening a module by number leaves collapsed sections alone.
+                self.select_feature(number, reveal=False)
                 self.activate_feature(number)
             elif number == 99:
                 self.exit()
             return
         if key == "space":
             event.stop()
-            self.toggle_feature(self.selected_feature_number)
+            highlighted = self.query_one(FeatureList).highlighted_child
+            if isinstance(highlighted, CategoryItem):
+                # Never toggle a module that is hidden in a collapsed section.
+                self.toggle_section(highlighted.category)
+            else:
+                self.toggle_feature(self.selected_feature_number)
+        elif key == "c":
+            event.stop()
+            highlighted = self.query_one(FeatureList).highlighted_child
+            if highlighted is not None:
+                self.toggle_section(highlighted.category)
         elif key == "u" and self.update_url:
             event.stop()
             self.open_update_page()
@@ -424,6 +518,9 @@ class TiamatApp(App):
         elif key == "k":
             event.stop()
             self.query_one(ListView).action_cursor_up()
+        elif key in {"h", "l"}:
+            event.stop()
+            self.query_one(FeatureList).action_cursor_column(key == "l")
         elif key in {"/", "slash"}:
             event.stop()
             choices = [
@@ -465,12 +562,14 @@ class TiamatApp(App):
         self.query_one("#shortcut-bar", Static).update("")
         self.set_class(False, "entering-shortcut")
 
-    def select_feature(self, number):
+    def select_feature(self, number, reveal=True):
         if number is None:
             return
         feature_item = self.query_one(f"#feature-{number}", FeatureItem)
-        feature_list = self.query_one("#feature-list", ListView)
-        feature_list.index = list(feature_list.children).index(feature_item)
+        feature_list = self.query_one("#feature-list", FeatureList)
+        if reveal:
+            self.set_section_collapsed(feature_item.category, False)
+        feature_list.highlight(feature_item)
         feature_list.focus()
         self.show_feature(number)
 
@@ -837,6 +936,7 @@ class TiamatApp(App):
                 delays,
                 notifications,
                 bool(self.config.get("updates", {}).get("check_on_startup", True)),
+                self.footer_enabled(),
             ),
             self.save_settings,
         )
@@ -860,7 +960,11 @@ class TiamatApp(App):
         self.config.setdefault("updates", {})["check_on_startup"] = settings[
             "check_updates"
         ]
+        self.config.setdefault("interface", {})["show_footer"] = settings[
+            "show_footer"
+        ]
         save_config(self.config)
+        self.update_layout(self.size)
         self.add_activity("success", "Configuration saved")
         self.refresh_feature_states()
 

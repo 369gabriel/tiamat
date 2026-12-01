@@ -14,14 +14,29 @@ from screens import (
     ToggleSwitch,
 )
 from ClientState import ChampSelectView, ClientSnapshot, HomeView, TeamMember
-from widgets import FeatureItem, LivePanel
+from widgets import (
+    CATEGORIES,
+    COLLAPSED_ARROW,
+    EXPANDED_ARROW,
+    FOOTER_ROWS,
+    MENU_CHROME_ROWS,
+    CategoryItem,
+    FeatureItem,
+    FeatureList,
+    LivePanel,
+)
 from screens import HelpScreen, InstalockScreen
 from unittest.mock import Mock
 
 
-def run_app_test(test, size=(120, 40)):
+def run_app_test(test, size=(120, 40), collapsed=()):
     async def runner():
         app = TiamatApp(connect_on_mount=False)
+        # Layout tests must not depend on the interface settings in config.json.
+        app.config["interface"] = {
+            "show_footer": True,
+            "collapsed_sections": collapsed,
+        }
         async with app.run_test(size=size) as pilot:
             await pilot.pause()
             await test(app, pilot)
@@ -31,7 +46,12 @@ def run_app_test(test, size=(120, 40)):
 
 def test_app_mounts_grouped_numbered_interface():
     async def check(app, _pilot):
-        assert str(app.query_one("#brand", Static).render()) == "tiamat"
+        assert not app.query("#brand")
+        header = app.query_one("#header")
+        assert (
+            app.query_one("#connection").region.right
+            == header.content_region.right
+        )
         assert len(app.query(FeatureItem)) == 16
         assert app.query_one("#feature-1", FeatureItem).feature.title == "Auto Accept"
         assert app.query_one("#feature-14", FeatureItem).feature.title == "Remove All Friends"
@@ -339,6 +359,413 @@ def test_compact_terminal_uses_single_pane_layout():
     run_app_test(check, size=(80, 24))
 
 
+@pytest.mark.parametrize(
+    ("size", "two_columns", "spaced"),
+    [
+        ((120, 40), False, True),
+        ((120, 33), False, True),
+        ((120, 32), False, False),
+        ((120, 30), False, False),
+        ((120, 29), False, False),
+        ((120, 28), True, True),
+        ((86, 29), False, False),
+        ((85, 40), True, True),
+        ((80, 24), True, True),
+        ((80, 21), True, True),
+        ((80, 20), True, False),
+        ((72, 20), True, False),
+        ((71, 30), False, False),
+    ],
+)
+def test_every_module_is_visible_without_scrolling(size, two_columns, spaced):
+    async def check(app, pilot):
+        menu = app.query_one(FeatureList)
+        assert menu.size.height == size[1] - MENU_CHROME_ROWS - FOOTER_ROWS
+        assert menu.two_columns is two_columns
+        assert menu.has_class("spaced") is spaced
+        assert app.query_one("#detail-panel").display is not (
+            two_columns or size[0] <= 85
+        )
+
+        # Typing a shortcut must not shrink the menu either.
+        for keys in ((), ("1",)):
+            await pilot.press(*keys)
+            await pilot.pause()
+            assert menu.max_scroll_y == 0
+            for item in app.query(FeatureItem):
+                assert item.region.height == 1
+                assert menu.region.contains_region(item.region)
+
+    run_app_test(check, size=size)
+
+
+@pytest.mark.parametrize("size", [(120, 30), (80, 20), (72, 20)])
+def test_module_names_and_longest_states_share_one_row(size):
+    async def check(app, pilot):
+        state = app.query_one("#state-4")
+        state.update("Normal Draft Pick")
+        await pilot.pause()
+        row = app.query_one("#feature-4", FeatureItem)
+        name = row.query_one(".feature-name")
+        assert name.region.y == state.region.y == row.region.y
+        assert name.region.right <= state.region.x
+        assert state.content_size.width >= len("Normal Draft Pick")
+        assert row.region.contains_region(state.region)
+
+        # Highlighting a row must not shift its state sideways.
+        right_edge = state.region.right
+        app.select_feature(4)
+        await pilot.pause()
+        assert state.region.right == right_edge
+
+    run_app_test(check, size=size)
+
+
+def test_two_column_navigation_stays_in_column_and_switches_sideways():
+    async def check(app, pilot):
+        async def press(*keys):
+            await pilot.press(*keys)
+            await pilot.pause()
+            return app.selected_feature_number
+
+        assert await press("left") == 1
+        assert await press("right") == 11
+        assert await press("right") == 11
+        assert await press("up") == 11
+        assert await press("down", "down") == 13
+        assert await press("left") == 4
+        assert await press(*["down"] * 10) == 10
+        assert await press("l") == 16
+        assert await press("down") == 16
+        assert await press("k") == 15
+        assert await press("h") == 6
+
+    run_app_test(check, size=(80, 20))
+
+
+def test_single_column_navigation_crosses_categories_and_ignores_sideways():
+    async def check(app, pilot):
+        app.select_feature(10)
+        await pilot.press("down")
+        await pilot.pause()
+        assert app.selected_feature_number == 11
+        await pilot.press("left", "right", "h", "l")
+        await pilot.pause()
+        assert app.selected_feature_number == 11
+
+    run_app_test(check)
+
+
+def test_right_column_modules_can_be_clicked():
+    async def check(app, pilot):
+        activated = []
+        app.activate_feature = activated.append
+        assert await pilot.click("#feature-16")
+        await pilot.pause()
+        assert app.selected_feature_number == 16
+        assert activated == [16]
+
+    run_app_test(check, size=(80, 20))
+
+
+def test_resizing_changes_columns_and_keeps_the_selection():
+    async def check(app, pilot):
+        menu = app.query_one(FeatureList)
+        app.select_feature(14)
+        for size, two_columns in (
+            ((80, 20), True),
+            ((120, 40), False),
+            ((120, 24), True),
+            ((120, 30), False),
+        ):
+            await pilot.resize_terminal(*size)
+            await pilot.pause()
+            assert menu.two_columns is two_columns
+            assert app.selected_feature_number == 14
+            assert menu.max_scroll_y == 0
+            right = app.query_one("#feature-11").region.x
+            left = app.query_one("#feature-1").region.x
+            assert (right > left) is two_columns
+            assert app.query_one("#detail-panel").display is not two_columns
+
+    run_app_test(check)
+
+
+def test_resizing_behind_a_dialog_updates_the_menu():
+    async def check(app, pilot):
+        menu = app.query_one(FeatureList)
+        app.open_help()
+        await pilot.pause()
+        assert isinstance(app.screen, HelpScreen)
+        await pilot.resize_terminal(80, 20)
+        await pilot.pause()
+        await pilot.press("escape")
+        await pilot.pause()
+        assert menu.two_columns
+        assert menu.max_scroll_y == 0
+
+    run_app_test(check)
+
+
+@pytest.fixture
+def saved_sections(monkeypatch):
+    saved = []
+    monkeypatch.setattr(
+        app_module,
+        "save_config",
+        lambda config: saved.append(list(config["interface"]["collapsed_sections"])),
+    )
+    return saved
+
+
+def section(app, category):
+    return next(item for item in app.query(CategoryItem) if item.category == category)
+
+
+def section_button(app, category):
+    return str(section(app, category).query_one(".category-toggle", Static).render())
+
+
+def visible_modules(app):
+    return [item.feature.number for item in app.query(FeatureItem) if item.display]
+
+
+@pytest.mark.parametrize("size", [(120, 40), (120, 30), (80, 24), (80, 20)])
+@pytest.mark.parametrize("category", CATEGORIES)
+def test_section_button_collapses_and_expands(saved_sections, size, category):
+    async def check(app, pilot):
+        activated = []
+        toggled = []
+        app.activate_feature = activated.append
+        app.toggle_feature = toggled.append
+        menu = app.query_one(FeatureList)
+        assert section_button(app, category) == EXPANDED_ARROW
+
+        button = section(app, category).query_one(".category-toggle")
+        label = section(app, category).query_one(".category-label")
+        assert button.region.width == 1
+        assert button.region.x == label.region.right + 1  # right beside the name
+        assert section(app, category).content_region.contains_region(button.region)
+
+        await pilot.click(button)
+        await pilot.pause()
+        hidden = {
+            item.feature.number
+            for item in app.query(FeatureItem)
+            if item.category == category
+        }
+        assert section_button(app, category) == COLLAPSED_ARROW
+        assert visible_modules(app) == [n for n in range(1, 17) if n not in hidden]
+        assert saved_sections == [[category]]
+        for item in menu.children:
+            if item.display:
+                assert item.region.height == 1
+                assert menu.region.contains_region(item.region)
+
+        await pilot.click(section(app, category).query_one(".category-label"))
+        await pilot.pause()
+        assert section_button(app, category) == EXPANDED_ARROW
+        assert visible_modules(app) == list(range(1, 17))
+        assert saved_sections == [[category], []]
+        assert activated == toggled == []
+
+    run_app_test(check, size=size)
+
+
+def test_collapsing_another_section_keeps_the_selection(saved_sections):
+    async def check(app, pilot):
+        app.select_feature(5)
+        await pilot.pause()
+        await pilot.click(section(app, "AUTOMATION"))
+        await pilot.pause()
+        assert app.query_one(FeatureList).highlighted_child.id == "feature-5"
+        assert app.selected_feature_number == 5
+
+    run_app_test(check)
+
+
+@pytest.mark.parametrize("size", [(120, 30), (80, 20)])
+def test_collapsed_section_works_from_the_keyboard(saved_sections, size):
+    async def check(app, pilot):
+        app.connected = True
+        toggled = []
+        activated = []
+        app.toggle_feature = toggled.append
+        app.activate_feature = activated.append
+        menu = app.query_one(FeatureList)
+        app.select_feature(2)
+
+        for expand in ("space", "enter", "c"):
+            await pilot.press("c")
+            await pilot.pause()
+            # The highlight moves to the heading, never to a hidden module.
+            assert menu.highlighted_child is section(app, "AUTOMATION")
+            assert visible_modules(app) == list(range(5, 17))
+
+            await pilot.press("up")
+            await pilot.pause()
+            assert menu.highlighted_child is section(app, "AUTOMATION")
+            await pilot.press("down")
+            await pilot.pause()
+            assert menu.highlighted_child.id == "feature-5"
+            await pilot.press("up")
+            await pilot.pause()
+
+            await pilot.press(expand)
+            await pilot.pause()
+            assert visible_modules(app) == list(range(1, 17))
+            assert menu.highlighted_child.id == "feature-1"
+            assert app.selected_feature_number == 1
+
+        # Expanding with space or enter must not toggle or open a module.
+        assert toggled == activated == []
+        await pilot.press("space")
+        assert toggled == [1]
+
+    run_app_test(check, size=size)
+
+
+def test_every_section_can_be_collapsed_and_navigated(saved_sections):
+    async def check(app, pilot):
+        menu = app.query_one(FeatureList)
+        for category in CATEGORIES:
+            app.set_section_collapsed(category, True)
+        await pilot.pause()
+        assert visible_modules(app) == []
+
+        async def press(key):
+            await pilot.press(key)
+            await pilot.pause()
+            return menu.highlighted_child.category
+
+        assert menu.highlighted_child.category == "AUTOMATION"
+        assert await press("right") == "GAME TOOLS"
+        assert await press("down") == "SOCIAL"
+        assert await press("down") == "SETTINGS"
+        assert await press("down") == "SETTINGS"
+        assert await press("left") == "CUSTOMIZATION"
+        assert await press("enter") == "CUSTOMIZATION"
+        assert menu.highlighted_child.id == "feature-5"
+        assert saved_sections[-1] == [c for c in CATEGORIES if c != "CUSTOMIZATION"]
+
+    run_app_test(check, size=(80, 20))
+
+
+def test_number_shortcuts_open_modules_in_collapsed_sections(saved_sections):
+    async def check(app, pilot):
+        app.connected = True
+        toggled = []
+        activated = []
+        app.toggle_feature = toggled.append
+        app.activate_feature = activated.append
+
+        await pilot.press("5", "enter")
+        await pilot.pause()
+        assert activated == [5]
+        assert section_button(app, "CUSTOMIZATION") == COLLAPSED_ARROW
+        heading = section(app, "CUSTOMIZATION")
+        assert app.query_one(FeatureList).highlighted_child is heading
+        assert saved_sections == []
+
+        # Space now acts on the heading, not on the module just opened.
+        await pilot.press("space")
+        await pilot.pause()
+        assert toggled == []
+        assert section_button(app, "CUSTOMIZATION") == EXPANDED_ARROW
+
+    run_app_test(check, collapsed=["CUSTOMIZATION"])
+
+
+def test_search_expands_the_section_of_the_chosen_module(saved_sections):
+    async def check(app, pilot):
+        await pilot.press("/")
+        await pilot.pause()
+        assert isinstance(app.screen, SearchScreen)
+        await pilot.press(*"badges")
+        await pilot.pause()
+        await pilot.press("enter")
+        await pilot.pause()
+        if isinstance(app.screen, SearchScreen):
+            await pilot.press("enter")
+            await pilot.pause()
+        assert len(app.screen_stack) == 1
+        assert app.query_one(FeatureList).highlighted_child.id == "feature-9"
+        assert section_button(app, "CUSTOMIZATION") == EXPANDED_ARROW
+        assert section_button(app, "SOCIAL") == COLLAPSED_ARROW
+        assert saved_sections == [["SOCIAL"]]
+
+    run_app_test(check, collapsed=["CUSTOMIZATION", "SOCIAL"])
+
+
+def test_collapsed_sections_are_restored_on_startup(saved_sections):
+    async def check(app, pilot):
+        menu = app.query_one(FeatureList)
+        assert section_button(app, "AUTOMATION") == COLLAPSED_ARROW
+        assert section_button(app, "SOCIAL") == COLLAPSED_ARROW
+        assert section_button(app, "SETTINGS") == EXPANDED_ARROW
+        assert visible_modules(app) == [5, 6, 7, 8, 9, 10, 11, 12, 15, 16]
+        assert menu.highlighted_child is section(app, "AUTOMATION")
+
+        # Nothing hidden can be toggled before the first key press either.
+        toggled = []
+        app.connected = True
+        app.toggle_feature = toggled.append
+        await pilot.press("space")
+        await pilot.pause()
+        assert toggled == []
+        assert menu.highlighted_child.id == "feature-1"
+        assert saved_sections == [["SOCIAL"]]
+
+    run_app_test(check, collapsed=["AUTOMATION", "SOCIAL", "REMOVED SECTION"])
+
+
+@pytest.mark.parametrize("value", [None, "AUTOMATION", {"AUTOMATION": True}, [3, None, []]])
+def test_invalid_collapsed_sections_are_ignored(value):
+    async def check(app, _pilot):
+        assert visible_modules(app) == list(range(1, 17))
+
+    run_app_test(check, collapsed=value)
+
+
+def test_collapsed_sections_survive_resizing_and_saving_settings(saved_sections):
+    async def check(app, pilot):
+        menu = app.query_one(FeatureList)
+        await pilot.press("c")
+        for size in ((80, 20), (120, 30), (120, 40)):
+            await pilot.resize_terminal(*size)
+            await pilot.pause()
+            assert menu.highlighted_child is section(app, "AUTOMATION")
+            assert visible_modules(app) == list(range(5, 17))
+            assert menu.max_scroll_y == 0
+
+        await pilot.press("1", "5", "enter")
+        await pilot.pause()
+        app.screen.query_one("#show-footer", ToggleSwitch).value = False
+        app.screen.query_one("#submit", Button).focus()
+        await pilot.press("enter")
+        await pilot.pause()
+        assert app.config["interface"] == {
+            "show_footer": False,
+            "collapsed_sections": ["AUTOMATION"],
+        }
+
+    run_app_test(check)
+
+
+@pytest.mark.parametrize("size", [(80, 16), (60, 20)])
+def test_tiny_terminals_scroll_to_the_selected_module(size):
+    async def check(app, pilot):
+        menu = app.query_one(FeatureList)
+        assert menu.max_scroll_y > 0
+        for number in (10, 16, 1):
+            app.select_feature(number)
+            await pilot.pause()
+            item = app.query_one(f"#feature-{number}")
+            assert menu.region.contains_region(item.region)
+
+    run_app_test(check, size=size)
+
+
 def test_activity_panel_is_removed_and_automation_uses_notifications():
     async def check(app, _pilot):
         assert not app.query("#activity-panel, #activity-log")
@@ -409,6 +836,238 @@ def test_settings_save_notification_toggles(monkeypatch):
         assert app.config["updates"]["check_on_startup"] is False
 
     run_app_test(check, size=(80, 34))
+
+
+def test_settings_hide_and_restore_the_footer(monkeypatch):
+    saved = []
+    monkeypatch.setattr(
+        app_module,
+        "save_config",
+        lambda config: saved.append(config["interface"]["show_footer"]),
+    )
+
+    async def check(app, pilot):
+        async def save(change):
+            await pilot.press("1", "5", "enter")
+            await pilot.pause()
+            change()
+            app.screen.query_one("#submit", Button).focus()
+            await pilot.press("enter")
+            await pilot.pause()
+
+        def switch():
+            return app.screen.query_one("#show-footer", ToggleSwitch)
+
+        keybar = app.query_one("#keybar")
+        app.config["interface"] = {"show_footer": True}
+        app.update_layout(app.size)
+        assert keybar.display
+
+        def hide():
+            assert switch().value is True
+            switch().value = False
+
+        await save(hide)
+        assert saved == [False]
+        assert not keybar.display
+
+        def reset():
+            assert switch().value is False
+            app.screen.query_one("#reset", Button).press()
+
+        await pilot.press("1", "5", "enter")
+        await pilot.pause()
+        reset()
+        await pilot.pause()
+        assert switch().value is True
+        app.screen.query_one("#submit", Button).focus()
+        await pilot.press("enter")
+        await pilot.pause()
+        assert saved == [False, True]
+        assert keybar.display
+
+    run_app_test(check)
+
+
+@pytest.mark.parametrize(
+    ("size", "two_columns"),
+    [((120, 30), False), ((120, 28), False), ((120, 27), True), ((80, 19), True)],
+)
+def test_hidden_footer_gives_its_space_to_the_menu(size, two_columns):
+    async def check(app, pilot):
+        app.config["interface"] = {"show_footer": False}
+        app.update_layout(app.size)
+        await pilot.pause()
+        menu = app.query_one(FeatureList)
+        assert menu.size.height == size[1] - MENU_CHROME_ROWS
+        assert menu.two_columns is two_columns
+        assert menu.max_scroll_y == 0
+
+        # The shortcut is still shown, and fits without making the menu scroll.
+        await pilot.press("1", "2")
+        await pilot.pause()
+        shortcut = app.query_one("#shortcut-bar", Static)
+        assert shortcut.region.height == 1
+        assert shortcut.region.bottom == size[1]
+        assert "Restart Client UX" in str(shortcut.render())
+        assert menu.max_scroll_y == 0
+        for item in app.query(FeatureItem):
+            assert menu.region.contains_region(item.region)
+
+    run_app_test(check, size=size)
+
+
+class FakeClient:
+    """League Client whose account takes a few requests to become available."""
+
+    def __init__(self, *accounts):
+        self.accounts = list(accounts)
+        self.summoner_requests = 0
+
+    def lcu_request(self, _method, endpoint, _body):
+        if endpoint == "/riotclient/region-locale":
+            return Mock(status_code=200, json=lambda: {"webRegion": "euw"})
+        assert endpoint == "/lol-summoner/v1/current-summoner"
+        self.summoner_requests += 1
+        account = self.accounts.pop(0) if len(self.accounts) > 1 else self.accounts[0]
+        if isinstance(account, Exception):
+            raise account
+        if account is None:
+            return Mock(status_code=404)
+        return Mock(status_code=200, json=lambda: account)
+
+
+def test_account_name_appears_once_a_reopened_client_signs_in(monkeypatch):
+    first = FakeClient({"gameName": "Player", "tagLine": "ONE"})
+    reopened = FakeClient(
+        None,
+        ConnectionError("still starting"),
+        {"gameName": "", "tagLine": ""},
+        {"gameName": "Player", "tagLine": "TWO"},
+    )
+    clients = {"1": first, "2": reopened}
+    current = {"port": "1"}
+    monkeypatch.setattr(app_module, "CONNECTION_POLL_SECONDS", 0.01)
+    monkeypatch.setattr(
+        app_module,
+        "find_league_client_credentials",
+        lambda: (current["port"], "token") if current["port"] else (None, None),
+    )
+    monkeypatch.setattr(app_module, "Rengar", lambda: clients[current["port"]])
+    monkeypatch.setattr(
+        app_module, "Chat", lambda _api: Mock(return_state=lambda: "LIVE")
+    )
+
+    async def check(app, pilot):
+        app._monitors_started = True  # only the connection loop is under test
+        shown = []
+        original = app.show_account
+        app.show_account = lambda text: (shown.append(text), original(text))
+
+        async def wait_for(text):
+            for _ in range(200):
+                await pilot.pause(0.01)
+                if str(app.query_one("#connection", Static).render()) == text:
+                    return
+            raise AssertionError(f"{text!r} never shown, saw {shown}")
+
+        worker = app.run_worker(app.connection_loop, thread=True)
+        try:
+            await wait_for("connected  Player#ONE  EUW")
+            current["port"] = None
+            await wait_for("League Client not detected")
+            current["port"] = "2"
+            await wait_for("connected  Player#TWO  EUW")
+
+            # Once the name is known, the client is left alone.
+            assert reopened.summoner_requests == 4
+            await pilot.pause(0.1)
+            assert reopened.summoner_requests == 4
+            assert first.summoner_requests == 1
+            assert shown == [
+                "connected  Player#ONE  EUW",
+                "League Client connected",
+                "connected  Player#TWO  EUW",
+            ]
+        finally:
+            app._stopping = True
+            await worker.wait()
+
+    run_app_test(check)
+
+
+@pytest.mark.parametrize("account_ready", [True, False])
+def test_chat_becomes_available_after_failing_at_startup(monkeypatch, account_ready):
+    # Chat must recover whether or not the account name is known yet.
+    account = {"gameName": "Player", "tagLine": "ONE"} if account_ready else None
+    clients = {"1": FakeClient(account), "2": FakeClient(account)}
+    current = {"port": "1"}
+    failures = {"1": 3, "2": 2}
+    attempts = {"1": 0, "2": 0}
+
+    class FakeChat:
+        def __init__(self, api):
+            self.port = next(port for port, client in clients.items() if client is api)
+            attempts[self.port] += 1
+            if attempts[self.port] <= failures[self.port]:
+                raise RuntimeError("Could not read chat state (HTTP 404)")
+
+        def return_state(self):
+            return "LIVE"
+
+    monkeypatch.setattr(app_module, "CONNECTION_POLL_SECONDS", 0.01)
+    monkeypatch.setattr(
+        app_module,
+        "find_league_client_credentials",
+        lambda: (current["port"], "token") if current["port"] else (None, None),
+    )
+    monkeypatch.setattr(app_module, "Rengar", lambda: clients[current["port"]])
+    monkeypatch.setattr(app_module, "Chat", FakeChat)
+
+    async def check(app, pilot):
+        app._monitors_started = True  # only the connection loop is under test
+        activity = []
+        app.add_activity = lambda level, message: activity.append((level, message))
+
+        async def wait_for(condition):
+            for _ in range(200):
+                await pilot.pause(0.01)
+                if condition():
+                    return
+            raise AssertionError(f"timed out, attempts {attempts}")
+
+        def chat_state():
+            return str(app.query_one("#state-13", Static).render())
+
+        worker = app.run_worker(app.connection_loop, thread=True)
+        try:
+            await wait_for(lambda: chat_state() == "LIVE")
+            assert app.chat.port == "1"
+            assert attempts["1"] == 4
+
+            # Once chat works it is left alone, and failed retries stay quiet.
+            await pilot.pause(0.1)
+            assert attempts["1"] == 4
+            warnings = [entry for entry in activity if entry[0] == "warning"]
+            assert len(warnings) == 1
+            assert "Chat status unavailable" in warnings[0][1]
+
+            current["port"] = None
+            await wait_for(lambda: not app.connected)
+            assert app.chat is None
+            assert chat_state() == "--"
+            await pilot.pause(0.05)
+            assert attempts == {"1": 4, "2": 0}
+
+            current["port"] = "2"
+            await wait_for(lambda: chat_state() == "LIVE")
+            assert app.chat.port == "2"
+            assert attempts == {"1": 4, "2": 3}
+        finally:
+            app._stopping = True
+            await worker.wait()
+
+    run_app_test(check)
 
 
 def test_instalock_configures_and_disables_optional_fallback(monkeypatch):
@@ -611,8 +1270,6 @@ def test_live_panel_renders_client_snapshots_and_ignores_stale_ones():
                 "pick",
                 None,
                 (TeamMember(1, "MID", "Player One#BR1", "Ahri", "locked", True),),
-                (),
-                (),
             ),
         )
         app.apply_client_snapshot(champ_select)
