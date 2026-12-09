@@ -1,3 +1,5 @@
+import re
+
 from rich.console import Group
 from rich.padding import Padding
 from rich.text import Text
@@ -8,8 +10,10 @@ from textual.reactive import reactive
 from textual.screen import ModalScreen
 from textual.widgets import Button, Input, Label, OptionList, Select, Static, TextArea
 from textual.widgets.option_list import Option
+from textual.suggester import Suggester
 
-from widgets import FEATURES, INFO, MAX_FEATURE_NUMBER, MUTED, feature_controls
+from version import __version__
+from widgets import FEATURES, INFO, MUTED, feature_controls
 
 
 class EnterSelect(Select, inherit_bindings=False):
@@ -112,7 +116,7 @@ class DialogScreen(ModalScreen):
             fields = [
                 field
                 for field in self.query(
-                    "Input, Select, TextArea, OptionList, DelayStepper"
+                    "Input, Select, TextArea, OptionList, DelayStepper, ToggleSwitch"
                 )
                 if field.display and not field.disabled
             ]
@@ -125,6 +129,7 @@ class DialogScreen(ModalScreen):
         if event.key in {"down", "up"} and (
             isinstance(focused, Input)
             or isinstance(focused, DelayStepper)
+            or isinstance(focused, ToggleSwitch)
             or (
                 isinstance(focused, EnterSelect)
                 and not focused.expanded
@@ -137,7 +142,7 @@ class DialogScreen(ModalScreen):
                 fields = [
                     field
                     for field in self.query(
-                        "Input, Select, TextArea, OptionList, DelayStepper"
+                        "Input, Select, TextArea, OptionList, DelayStepper, ToggleSwitch"
                     )
                     if field.display and not field.disabled
                 ]
@@ -145,7 +150,85 @@ class DialogScreen(ModalScreen):
                     self.focus_previous()
 
 
+def _normalize(text):
+    return "".join(character for character in text.casefold() if character.isalnum())
+
+
+def _is_subsequence(query, text):
+    remaining = iter(text)
+    return all(character in remaining for character in query)
+
+
+# Common short names that no matching rule would find.
+CHAMPION_ALIASES = {
+    "j4": "Jarvan IV",
+    "gp": "Gangplank",
+    "ww": "Warwick",
+    "lb": "LeBlanc",
+}
+
+
+def match_champion(query, names):
+    """Return the champion name that best matches what was typed, or None.
+
+    Punctuation and case are ignored, so "kaisa" finds Kai'Sa. A name that
+    starts with the query wins over a word that does ("fortune"), then
+    initials ("mf"), then any substring or letters in order ("asol").
+    """
+    typed = _normalize(query)
+    if not typed:
+        return None
+    alias = CHAMPION_ALIASES.get(typed)
+    if alias:
+        found = next((name for name in names if _normalize(name) == _normalize(alias)), None)
+        if found:
+            return found
+    best = None
+    for name in names:
+        normalized = _normalize(name)
+        words = [word for word in map(_normalize, re.split(r"[\s'.&]+", name)) if word]
+        initials = "".join(word[0] for word in words)
+        if normalized == typed:
+            rank = 0
+        elif normalized.startswith(typed):
+            rank = 1
+        elif any(word.startswith(typed) for word in words):
+            rank = 2
+        elif len(words) > 1 and len(typed) > 1 and initials.startswith(typed):
+            rank = 3
+        elif typed in normalized:
+            rank = 4
+        elif _is_subsequence(typed, normalized):
+            rank = 5
+        else:
+            continue
+        candidate = (rank, len(normalized), name)
+        if best is None or candidate < best:
+            best = candidate
+    return best[2] if best else None
+
+
+class ChampionSuggester(Suggester):
+    """Completes the typed text inline when the best match starts with it."""
+
+    def __init__(self, names):
+        super().__init__(use_cache=True, case_sensitive=False)
+        self.names = names
+
+    async def get_suggestion(self, value):
+        match = match_champion(value, self.names)
+        if match and match.casefold().startswith(value):
+            return match
+        return None
+
+
 class ChampionScreen(DialogScreen):
+    """Champion fields you type into; the best match is shown under each one.
+
+    ``fields`` holds ``(key, label, names, value, optional)`` tuples. The
+    dialog returns one champion name per field, or "" for an empty optional one.
+    """
+
     def __init__(self, title, description, fields):
         super().__init__()
         self.dialog_title = title
@@ -155,15 +238,17 @@ class ChampionScreen(DialogScreen):
     def compose(self) -> ComposeResult:
         with Vertical(classes="dialog form-dialog"):
             yield Label(self.dialog_title, classes="dialog-title")
-            yield Static(self.description, classes="dialog-copy")
-            for key, label, options, value in self.fields:
+            if self.description:
+                yield Static(self.description, classes="dialog-copy")
+            for key, label, names, value, optional in self.fields:
                 yield Label(label, classes="field-label")
-                yield EnterSelect(
-                    options,
+                yield Input(
                     value=value,
-                    allow_blank=False,
+                    placeholder="None" if optional else "Type a champion name",
+                    suggester=ChampionSuggester(names),
                     id=key,
                 )
+                yield Static("", id=f"{key}-match", classes="champion-match")
             yield Static("", id="form-error", classes="form-error")
             with Horizontal(classes="dialog-actions"):
                 yield Button("Cancel", id="cancel", compact=True)
@@ -175,73 +260,103 @@ class ChampionScreen(DialogScreen):
                 )
 
     def on_mount(self):
-        self.query(EnterSelect).first().focus()
+        for key, *_rest in self.fields:
+            self.show_match(key)
+        self.query(Input).first().focus()
+
+    def field(self, key):
+        return next(field for field in self.fields if field[0] == key)
+
+    def resolve(self, key):
+        """``(name, problem)`` for what is typed in a field."""
+        _key, label, names, _value, optional = self.field(key)
+        typed = self.query_one(f"#{key}", Input).value.strip()
+        if not typed:
+            return "", "" if optional else f"{label} is required."
+        match = match_champion(typed, names)
+        if match is None:
+            return None, f"No champion matches \"{typed}\"."
+        return match, ""
+
+    def show_match(self, key):
+        match, problem = self.resolve(key)
+        typed = self.query_one(f"#{key}", Input).value.strip()
+        hint = self.query_one(f"#{key}-match", Static)
+        hint.set_class(match is None, "no-match")
+        if match is None:
+            hint.update("No match")
+        elif match and match.casefold() != typed.casefold():
+            hint.update(match)
+        else:
+            hint.update("")
+
+    def on_input_changed(self, event):
+        if event.input.id:
+            self.show_match(event.input.id)
+            self.query_one("#form-error", Static).update("")
+
+    def on_input_submitted(self, event):
+        event.stop()
+        inputs = list(self.query(Input))
+        index = inputs.index(event.input)
+        if index + 1 < len(inputs):
+            inputs[index + 1].focus()
+        else:
+            self.submit()
 
     def validate(self, values):
         return ""
 
-    def on_button_pressed(self, event):
-        if event.button.id == "cancel":
-            self.dismiss(None)
-            return
-        values = tuple(
-            self.query_one(f"#{key}", Select).value
-            for key, _label, _options, _value in self.fields
-        )
+    def submit(self):
+        values = []
+        for key, *_rest in self.fields:
+            match, problem = self.resolve(key)
+            if problem:
+                self.query_one("#form-error", Static).update(problem)
+                self.query_one(f"#{key}", Input).focus()
+                return
+            values.append(match)
+        values = tuple(values)
         error = self.validate(values)
         if error:
             self.query_one("#form-error", Static).update(error)
             return
         self.dismiss(values)
 
+    def on_button_pressed(self, event):
+        if event.button.id == "cancel":
+            self.dismiss(None)
+            return
+        self.submit()
+
 
 class InstalockScreen(ChampionScreen):
     def __init__(self, champions, champion, fallback):
-        choices = [(name, name) for name in champions]
         super().__init__(
             "Instalock",
-            "Use the fallback only when your main champion is unavailable.",
+            "The fallback is locked only when your main champion is unavailable.",
             [
-                (
-                    "main-champion",
-                    "Main champion",
-                    [("Random", "Random"), *choices],
-                    champion,
-                ),
-                (
-                    "fallback-champion",
-                    "Fallback champion (optional)",
-                    [("Disabled", ""), *choices],
-                    fallback or "",
-                ),
+                ("main-champion", "Main champion", ["Random", *champions], champion, False),
+                ("fallback-champion", "Fallback champion", list(champions), fallback or "", True),
             ],
         )
 
     def validate(self, values):
         champion, fallback = values
-        if champion == fallback:
+        if fallback and champion == fallback:
             return "Choose a different fallback champion."
         return ""
 
 
 class AutoBanScreen(ChampionScreen):
     def __init__(self, champions, champion):
-        choices = [(name, name) for name in champions]
-        if not choices:
-            choices = [("No champions available", "")]
-        values = [value for _label, value in choices]
-        if champion not in values:
-            champion = values[0]
+        if champion not in champions:
+            champion = ""
         super().__init__(
             "AutoBan",
-            "Choose the champion to ban during champion select.",
-            [("autoban-champion", "Champion to ban", choices, champion)],
+            "",
+            [("autoban-champion", "Champion to ban", list(champions), champion, False)],
         )
-
-    def validate(self, values):
-        if not values[0]:
-            return "No champion is available to ban."
-        return ""
 
 
 class SettingsScreen(DialogScreen):
@@ -413,7 +528,8 @@ class InputFormScreen(DialogScreen):
     def compose(self) -> ComposeResult:
         with Vertical(classes="dialog form-dialog"):
             yield Label(self.dialog_title, classes="dialog-title")
-            yield Static(self.description, classes="dialog-copy")
+            if self.description:
+                yield Static(self.description, classes="dialog-copy")
             for field in self.fields:
                 key, label, placeholder, value = field[:4]
                 max_length = field[4] if len(field) > 4 else 0
@@ -471,7 +587,7 @@ class RagequeueScreen(DialogScreen):
         with Vertical(classes="dialog form-dialog"):
             yield Label("Ragequeue", classes="dialog-title")
             yield Static(
-                "Choose the lobby and role preferences to use after each game.",
+                "After each game, this lobby is created and matchmaking starts.",
                 classes="dialog-copy",
             )
             yield Label("Queue", classes="field-label")
@@ -538,6 +654,71 @@ class RagequeueScreen(DialogScreen):
         self.dismiss((queue_id, first, second))
 
 
+class AutoRoleSwapScreen(DialogScreen):
+    SLOTS = ("Primary", "Secondary")
+
+    def __init__(self, position_options, preferences, retry_declined):
+        super().__init__()
+        self.position_options = position_options
+        self.preferences = list(preferences)
+        self.retry_declined = retry_declined
+
+    def slot_value(self, index):
+        if index < len(self.preferences):
+            return self.preferences[index]
+        return "MIDDLE" if index == 0 else Select.NULL
+
+    def compose(self) -> ComposeResult:
+        with Vertical(classes="dialog form-dialog"):
+            yield Label("Auto Role Swap", classes="dialog-title")
+            yield Static(
+                "Asks teammates for better roles, best first.",
+                classes="dialog-copy",
+            )
+            for row in range(0, len(self.SLOTS), 2):
+                with Horizontal(classes="role-row"):
+                    for index in (row, row + 1):
+                        yield Label(self.SLOTS[index], classes="role-label")
+                        yield EnterSelect(
+                            self.position_options,
+                            value=self.slot_value(index),
+                            allow_blank=index > 0,
+                            prompt="None",
+                            id=f"role-{index + 1}",
+                            classes="role-select",
+                            compact=True,
+                        )
+            with Horizontal(classes="setting-row role-retry"):
+                yield Label("Keep asking after declines", classes="setting-name")
+                yield ToggleSwitch(self.retry_declined, id="retry-declined")
+            yield Label("", id="form-error", classes="form-error")
+            with Horizontal(classes="dialog-actions"):
+                yield Button("Cancel", id="cancel", compact=True)
+                yield Button(
+                    "Save and enable",
+                    id="submit",
+                    variant="primary",
+                    compact=True,
+                )
+
+    def on_button_pressed(self, event):
+        if event.button.id == "cancel":
+            self.dismiss(None)
+            return
+        preferences = []
+        for index in range(len(self.SLOTS)):
+            value = self.query_one(f"#role-{index + 1}", Select).value
+            if isinstance(value, str):
+                preferences.append(value)
+        if len(set(preferences)) != len(preferences):
+            self.query_one("#form-error", Label).update(
+                "Each role can be chosen only once."
+            )
+            return
+        retry = self.query_one("#retry-declined", ToggleSwitch).value
+        self.dismiss((preferences, retry))
+
+
 class BadgeScreen(DialogScreen):
     MODES = (
         ("Empty all badge slots", "empty"),
@@ -548,7 +729,6 @@ class BadgeScreen(DialogScreen):
     def compose(self) -> ComposeResult:
         with Vertical(classes="dialog form-dialog"):
             yield Label("Profile Badges", classes="dialog-title")
-            yield Static("Choose how the three badge slots should be updated.", classes="dialog-copy")
             yield Label("Mode", classes="field-label")
             yield EnterSelect(
                 self.MODES,
@@ -589,9 +769,8 @@ class StatusScreen(DialogScreen):
     def compose(self) -> ComposeResult:
         with Vertical(classes="dialog status-dialog"):
             yield Label("Status Message", classes="dialog-title")
-            yield Static("Write the status shown to friends in the League Client.", classes="dialog-copy")
             yield TextArea(
-                placeholder="Enter a status message",
+                placeholder="Shown to your friends",
                 id="status-editor",
                 compact=True,
             )
@@ -625,9 +804,8 @@ class SearchScreen(DialogScreen):
     def compose(self) -> ComposeResult:
         with Vertical(classes="dialog search-dialog"):
             yield Label(self.dialog_title, classes="dialog-title")
-            yield Static(self.description, classes="dialog-copy")
             yield Input(
-                placeholder="Type to filter",
+                placeholder=self.description or "Type to filter",
                 id="search-input",
             )
             yield Static(
@@ -731,11 +909,7 @@ class HelpScreen(DialogScreen):
                     keys.append(f"  {key.ljust(width)}  ", style=INFO)
                     keys.append(action, style=MUTED)
                 yield Static(keys, classes="help-entry")
-                yield Static(
-                    f"Modules run 1-{MAX_FEATURE_NUMBER}. The right pane shows the "
-                    "live client state.",
-                    classes="dialog-copy",
-                )
+                yield Static(f"tiamat v{__version__}", classes="dialog-copy")
             with Horizontal(classes="dialog-actions"):
                 yield Button("Close", id="close", compact=True)
 

@@ -198,14 +198,16 @@ def test_home_view_ranked_and_unranked():
     )
     text = render_live_text(
         ClientSnapshot(True, "None", home=home),
-        automations=(("Instalock", "Ahri  (fallback Lux)"), ("AutoBan", "OFF")),
+        automations=(("Instalock", "Ahri  (fallback Lux)"), ("AutoBan", "")),
     )
 
     assert home.solo.tier == "GOLD" and home.flex is None
     assert "HOME" in text
     assert "pure hearted#gift" in text
     assert "Level 312  (45% to next)" in text
-    assert "chat online" in text
+    # Online is the normal chat state, so it is not shown.
+    assert "chat" not in text.replace("pure hearted", "")
+    assert "AutoBan" not in text
     assert "Gold II  45 LP" in text
     assert "12W 10L  55%" in text
     assert "Unranked" in text

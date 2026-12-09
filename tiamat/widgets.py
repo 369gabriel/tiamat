@@ -4,6 +4,7 @@ import time
 from dataclasses import dataclass
 
 from rich.console import Console, Group
+from rich.style import Style
 from rich.table import Table
 from rich.text import Text
 from textual.app import ComposeResult
@@ -38,18 +39,19 @@ FEATURES = (
     Feature(2, "AUTOMATION", "Instalock", "Locks your preferred champion, with an optional fallback if the main pick is unavailable.", "configure"),
     Feature(3, "AUTOMATION", "AutoBan", "Automatically bans your preferred champion during champion select.", "configure"),
     Feature(4, "AUTOMATION", "Ragequeue", "Creates your preferred lobby and resumes matchmaking after games.", "configure"),
-    Feature(5, "CUSTOMIZATION", "Profile Icon", "Changes the profile icon visible on your Riot account.", "configure"),
-    Feature(6, "CUSTOMIZATION", "Client-Only Icon", "Changes the icon shown only inside the local League Client.", "configure"),
-    Feature(7, "CUSTOMIZATION", "Profile Background", "Searches champion skins and applies one as your profile background.", "configure"),
-    Feature(8, "CUSTOMIZATION", "Riot ID", "Changes the game name and tag displayed on your Riot account.", "configure"),
-    Feature(9, "CUSTOMIZATION", "Profile Badges", "Clears, duplicates, or applies glitched profile badges.", "configure"),
-    Feature(10, "CUSTOMIZATION", "Status Message", "Updates the multiline status displayed to your friends.", "configure"),
-    Feature(11, "GAME TOOLS", "Multi-Search", "Opens everyone in the current champion select on your configured multi-search website."),
-    Feature(12, "GAME TOOLS", "Restart Client UX", "Restarts the League Client interface without closing the game.", destructive=True),
-    Feature(13, "SOCIAL", "Disconnect Chat", "Appears offline by suspending the Riot chat connection.", "toggle"),
-    Feature(14, "SOCIAL", "Remove All Friends", "Permanently removes every friend from the account.", destructive=True),
-    Feature(15, "SETTINGS", "Configuration", "Configures Multi-Search, automation delays, notifications, updates and the footer.", "configure"),
-    Feature(16, "SETTINGS", "Help", "Lists every module, what it does and its controls.", "info"),
+    Feature(5, "AUTOMATION", "Auto Role Swap", "Asks teammates in your preferred roles to swap during champion select, and accepts swaps that improve your role.", "configure"),
+    Feature(6, "CUSTOMIZATION", "Profile Icon", "Changes the profile icon visible on your Riot account.", "configure"),
+    Feature(7, "CUSTOMIZATION", "Client-Only Icon", "Changes the icon shown only inside the local League Client.", "configure"),
+    Feature(8, "CUSTOMIZATION", "Profile Background", "Searches champion skins and applies one as your profile background.", "configure"),
+    Feature(9, "CUSTOMIZATION", "Riot ID", "Changes the game name and tag displayed on your Riot account.", "configure"),
+    Feature(10, "CUSTOMIZATION", "Profile Badges", "Clears, duplicates, or applies glitched profile badges.", "configure"),
+    Feature(11, "CUSTOMIZATION", "Status Message", "Updates the multiline status displayed to your friends.", "configure"),
+    Feature(12, "GAME TOOLS", "Multi-Search", "Opens everyone in the current champion select on the multi-search website chosen in Configuration."),
+    Feature(13, "GAME TOOLS", "Restart Client UX", "Restarts the League Client interface without closing the game.", destructive=True),
+    Feature(14, "SOCIAL", "Disconnect Chat", "Appears offline by suspending the Riot chat connection.", "toggle"),
+    Feature(15, "SOCIAL", "Remove All Friends", "Permanently removes every friend from the account.", destructive=True),
+    Feature(16, "SETTINGS", "Configuration", "Configures Multi-Search, automation delays, notifications, updates and the footer.", "configure"),
+    Feature(17, "SETTINGS", "Help", "Lists every module, what it does and its controls.", "info"),
 )
 
 # Solid triangles: common Windows terminal fonts lack a matching thin pair.
@@ -58,7 +60,7 @@ COLLAPSED_ARROW = "▸"
 CATEGORIES = tuple(dict.fromkeys(feature.category for feature in FEATURES))
 MAX_FEATURE_NUMBER = max(feature.number for feature in FEATURES)
 # Modules that work without a League Client connection.
-OFFLINE_FEATURES = frozenset({15, 16})
+OFFLINE_FEATURES = frozenset({16, 17})
 
 # Categories shown in the right-hand column when the menu has two columns.
 RIGHT_COLUMN_CATEGORIES = frozenset({"GAME TOOLS", "SOCIAL", "SETTINGS"})
@@ -66,8 +68,8 @@ COLUMN_GUTTER = 2
 # Narrower than this, a module name and its state no longer fit in half the menu.
 MIN_TWO_COLUMN_WIDTH = 72
 COMPACT_WIDTH = 85
-# Rows used above the menu: header, panel padding and panel heading.
-MENU_CHROME_ROWS = 6
+# Rows used above the menu: header and panel padding.
+MENU_CHROME_ROWS = 4
 FOOTER_ROWS = 2
 # Without the footer, this is kept free for the number shortcut bar.
 SHORTCUT_BAR_ROWS = 1
@@ -99,7 +101,7 @@ def feature_controls(feature):
         controls = "ENTER / SPACE  toggle"
     elif feature.kind == "configure":
         controls = "ENTER  configure"
-        if feature.number in {2, 3, 4}:
+        if feature.number in {2, 3, 4, 5}:
             controls += "   SPACE  enable / disable"
     elif feature.kind == "info":
         controls = "ENTER  open"
@@ -320,15 +322,15 @@ def _countdown(deadline_ms, now_ms):
 
 
 def _automation_block(automations):
-    if not automations:
+    active = [(label, value) for label, value in automations if value]
+    if not active:
         return []
     grid = Table.grid(padding=(0, 3))
     grid.add_column(style=MUTED, no_wrap=True)
-    grid.add_column()
-    for label, value in automations:
-        active = value not in {"", "OFF", "--"}
-        grid.add_row(label, Text(value or "OFF", style=SUCCESS if active else MUTED))
-    return [Text(""), Text("ARMED", style=f"bold {MUTED}"), grid]
+    grid.add_column(style=SUCCESS)
+    for label, value in active:
+        grid.add_row(label, value)
+    return [Text(""), Text("ON", style=f"bold {MUTED}"), grid]
 
 
 def _rank_text(entry):
@@ -364,7 +366,7 @@ def _render_home(snapshot, automations):
             if home.level_progress is not None:
                 level += f"  ({home.level_progress}% to next)"
             details.append(level)
-        if home.chat_status:
+        if home.chat_status and home.chat_status != "online":
             details.append(f"chat {home.chat_status}")
         if details:
             parts.append(Text("   ".join(details), style=MUTED))
@@ -424,7 +426,10 @@ def _short_winrate(member):
 def _player_name(member):
     if not member.name:
         return Text("hidden", style=MUTED)
-    return Text(member.name, style=f"bold {TEXT}" if member.is_local else TEXT)
+    style = Style.parse(f"bold {TEXT}" if member.is_local else TEXT)
+    # Clicking a name opens that player's profile.
+    link = Style(meta={"@click": f"app.open_profile({member.name!r})"})
+    return Text(member.name, style=style + link)
 
 
 def _marker(member):

@@ -47,3 +47,18 @@ def test_ugg_reveal_url_matches_provider_format():
 def test_unknown_reveal_provider_is_rejected():
     with pytest.raises(ValueError, match="Unsupported"):
         build_reveal_url("unknown", "euw", PLAYERS)
+
+
+def test_profile_urls_for_each_website():
+    from Reveal import build_profile_url
+
+    assert build_profile_url("opgg", "BR", "Jo O'Neil#BR1") == (
+        "https://op.gg/lol/summoners/br/Jo%20O%27Neil-BR1"
+    )
+    assert build_profile_url("ugg", "EUW", "Caps#45") == (
+        "https://u.gg/lol/profile/euw1/Caps-45/overview"
+    )
+    # Porofessor has no profile pages; it links to League of Graphs.
+    assert build_profile_url("porofessor", "EUW", "Nothing much#EUW") == (
+        "https://www.leagueofgraphs.com/summoner/euw/Nothing+much-EUW"
+    )

@@ -26,6 +26,7 @@ Use at your own risk, as some features might violate Riot Games' Terms of Servic
 * Autopick Champion
   * Optional fallback champion when the main pick is banned, taken, or unavailable
 * Autoban Champion
+* Auto Role Swap: asks teammates in your preferred roles to swap during champion select
 
 ### Utility
 * Multi-Search
@@ -86,7 +87,7 @@ uv run pytest
 | `Space` | Toggle the selected automation |
 | `c` | Collapse or expand the current section |
 | `/` | Search modules |
-| `1` through `15`, then `Enter` | Open or run a module directly |
+| `1` through `17`, then `Enter` | Open or run a module directly |
 | `99`, then `Enter` or `q` | Exit |
 | `Esc` | Close a form or confirmation |
 | Left click | Open or run a module |
@@ -102,24 +103,27 @@ uv run pytest
 | `2` | Automation | Instalock |
 | `3` | Automation | AutoBan |
 | `4` | Automation | Ragequeue |
-| `5` | Customization | Profile Icon |
-| `6` | Customization | Client-Only Icon |
-| `7` | Customization | Profile Background |
-| `8` | Customization | Riot ID |
-| `9` | Customization | Profile Badges |
-| `10` | Customization | Status Message |
-| `11` | Game Tools | Multi-Search |
-| `12` | Game Tools | Restart Client UX |
-| `13` | Social | Disconnect Chat |
-| `14` | Social | Remove All Friends |
-| `15` | Settings | Configuration |
-| `16` | Settings | Help |
+| `5` | Automation | Auto Role Swap |
+| `6` | Customization | Profile Icon |
+| `7` | Customization | Client-Only Icon |
+| `8` | Customization | Profile Background |
+| `9` | Customization | Riot ID |
+| `10` | Customization | Profile Badges |
+| `11` | Customization | Status Message |
+| `12` | Game Tools | Multi-Search |
+| `13` | Game Tools | Restart Client UX |
+| `14` | Social | Disconnect Chat |
+| `15` | Social | Remove All Friends |
+| `16` | Settings | Configuration |
+| `17` | Settings | Help |
 
 Configuration forms validate input inline. Destructive actions require confirmation before execution, and network work runs in the background so the interface remains responsive.
 
 Ragequeue supports League queues plus TFT Normal, Ranked, Hyper Roll, and Double Up.
 
 Configuration supports Porofessor, OP.GG, and U.GG for Multi-Search, plus independent `0-2s` delays for Auto Accept, Instalock, and AutoBan. The footer with the key hints can be hidden there too; press `?` to see the keys at any time.
+
+Auto Role Swap takes a primary role and an optional secondary role. In champion select it asks the teammate in your primary role to swap, then the one in your secondary role if that request is declined or goes unanswered. It never asks for a role you like less than your current one, does nothing when you already have your primary role, and accepts incoming swaps that improve your role. Turn on **Keep asking after declines** to ask everyone again after a short pause instead of stopping.
 
 Instalock lets you select a main champion and an optional fallback. The fallback is disabled by default and can be cleared by selecting **Disabled**. If neither champion is available, Tiamat notifies you to pick manually.
 

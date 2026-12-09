@@ -52,6 +52,11 @@ DEFAULT_CONFIG = {
         "first_position": None,
         "second_position": None,
     },
+    "auto_role_swap": {
+        "enabled": False,
+        "preferences": [],
+        "retry_declined": False,
+    },
 }
 
 MIN_AUTOMATION_DELAY = 0.0

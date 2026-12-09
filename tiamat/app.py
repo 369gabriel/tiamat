@@ -7,6 +7,7 @@ from textual.containers import Horizontal, Vertical
 from textual.widgets import Label, ListView, Static
 
 from AutoAccept import AutoAccept
+from AutoRoleSwap import POSITION_NAMES, AutoRoleSwap
 from Backgrounds import change_profile_background, fetch_all_champion_skins
 from Badges import change_profile_badges
 from ClientState import DISCONNECTED, ClientSnapshot, ClientStateMonitor
@@ -19,10 +20,11 @@ from RageQueue import RageQueue
 from RemoveFriends import get_friends, remove_all_friends
 from Rengar import Rengar, find_league_client_credentials
 from RestartUX import restart
-from Reveal import REVEAL_PROVIDERS, reveal
+from Reveal import REVEAL_PROVIDERS, build_profile_url, reveal
 from Riotidchanger import change_riotid
 from screens import (
     AutoBanScreen,
+    AutoRoleSwapScreen,
     BadgeScreen,
     ConfirmScreen,
     HelpScreen,
@@ -51,6 +53,8 @@ from widgets import (
 
 
 CONNECTION_POLL_SECONDS = 2
+# Actions that finish sooner than this report only their result.
+PROGRESS_NOTICE_SECONDS = 1.0
 
 
 class TiamatApp(App):
@@ -83,12 +87,13 @@ class TiamatApp(App):
             self.config, self.receive_automation_event
         )
         self.ragequeue = RageQueue(self.config, self.receive_automation_event)
+        self.role_swap = AutoRoleSwap(self.config, self.receive_automation_event)
         self.client_snapshot = DISCONNECTED
         self.client_state = ClientStateMonitor(self.receive_client_snapshot)
 
     def compose(self) -> ComposeResult:
         with Horizontal(id="header"):
-            yield Static(f"v{__version__}", id="version")
+            yield Static("", id="version")
             yield Static(self.account_text, id="connection")
 
         collapsed = self.collapsed_sections()
@@ -104,12 +109,10 @@ class TiamatApp(App):
 
         with Horizontal(id="workspace"):
             with Vertical(id="module-panel"):
-                yield Static("MODULES", classes="panel-heading")
                 yield FeatureList(
                     *feature_items, initial_index=initial_index, id="feature-list"
                 )
             with Vertical(id="detail-panel"):
-                yield Static("LIVE", classes="panel-heading")
                 yield LivePanel(id="live-panel")
 
         yield Static("", id="shortcut-bar")
@@ -124,7 +127,6 @@ class TiamatApp(App):
         self.update_layout(self.size)
         self.refresh_feature_states()
         self.show_feature(1)
-        self.add_activity("system", "Tiamat started")
         if self.connect_on_mount:
             self.run_worker(
                 self.connection_loop,
@@ -214,6 +216,7 @@ class TiamatApp(App):
         self.auto_accept.stop()
         self.champion_automation.stop()
         self.ragequeue.stop()
+        self.role_swap.stop()
         self.client_state.stop()
 
     def connection_loop(self):
@@ -287,7 +290,7 @@ class TiamatApp(App):
         region = ""
         if region_response.status_code == 200:
             region = region_response.json().get("webRegion", "").upper()
-        return f"connected  {riot_id}" + (f"  {region}" if region else "")
+        return riot_id + (f"  {region}" if region else "")
 
     def show_account(self, account_text):
         self.account_text = account_text
@@ -303,6 +306,7 @@ class TiamatApp(App):
         self.auto_accept.rengar = api
         self.champion_automation.rengar = api
         self.ragequeue.rengar = api
+        self.role_swap.rengar = api
         self.client_state.attach(api)
         self.client_snapshot = ClientSnapshot(connected=True)
         self.show_account(account_text)
@@ -328,6 +332,13 @@ class TiamatApp(App):
             self.run_worker(
                 self.ragequeue.monitor_gameflow,
                 name="ragequeue-monitor",
+                group="monitors",
+                thread=True,
+                exit_on_error=False,
+            )
+            self.run_worker(
+                self.role_swap.monitor_champ_select,
+                name="role-swap-monitor",
                 group="monitors",
                 thread=True,
                 exit_on_error=False,
@@ -394,22 +405,26 @@ class TiamatApp(App):
         self.notify(str(message), severity=severity)
 
     def feature_state(self, number):
+        """The module's non-default state, or "" when there is nothing to report."""
         if number == 1:
-            return "ON" if self.auto_accept.auto_accept_enabled else "OFF"
+            return "ON" if self.auto_accept.auto_accept_enabled else ""
         if number == 2:
             if not self.champion_automation.instalock_enabled:
-                return "OFF"
+                return ""
             return self.champion_automation.instalock_champion
         if number == 3:
             if not self.champion_automation.auto_ban_enabled:
-                return "OFF"
+                return ""
             return self.champion_automation.auto_ban_champion
         if number == 4:
-            return self.ragequeue.queue_name if self.ragequeue.enabled else "OFF"
-        if number == 13:
-            return self.chat.return_state() if self.chat else "--"
-        if number == 15:
+            return self.ragequeue.queue_name if self.ragequeue.enabled else ""
+        if number == 5:
+            return self.role_swap.label if self.role_swap.enabled else ""
+        if number == 12:
             return self.reveal_provider_name()
+        if number == 14:
+            state = self.chat.return_state() if self.chat else ""
+            return "OFFLINE" if state == "OFFLINE" else ""
         return ""
 
     def reveal_provider_name(self):
@@ -426,6 +441,7 @@ class TiamatApp(App):
             ("Instalock", instalock),
             ("AutoBan", self.feature_state(3)),
             ("Ragequeue", self.feature_state(4)),
+            ("Auto Role Swap", self.feature_state(5)),
         )
 
     def render_live_panel(self):
@@ -443,7 +459,8 @@ class TiamatApp(App):
             state = self.feature_state(feature.number)
             label = self.query_one(f"#state-{feature.number}", Label)
             label.update(state)
-            label.set_class(state not in {"", "OFF", "--"}, "state-active")
+            # Multi-Search shows a setting, not something that is switched on.
+            label.set_class(bool(state) and feature.number != 12, "state-active")
         self.render_live_panel()
 
     def show_feature(self, number):
@@ -528,7 +545,7 @@ class TiamatApp(App):
                 for feature in FEATURES
             ]
             self.push_screen(
-                SearchScreen("Find Module", "Search by module name or number.", choices),
+                SearchScreen("Find Module", "Module name or number", choices),
                 self.select_feature,
             )
         elif key in {"?", "question_mark"}:
@@ -589,16 +606,21 @@ class TiamatApp(App):
     ):
         if not self.require_connection():
             return
-        self.add_activity("info", description)
+        progress = self.set_timer(
+            PROGRESS_NOTICE_SECONDS,
+            lambda: self.add_activity("info", description),
+        )
 
         def work():
             try:
                 result = action()
             except Exception as error:
+                self.call_from_thread(progress.stop)
                 self.call_from_thread(
                     self.action_failed, description, error, on_error
                 )
             else:
+                self.call_from_thread(progress.stop)
                 self.call_from_thread(
                     self.action_succeeded,
                     result,
@@ -635,18 +657,19 @@ class TiamatApp(App):
             2: lambda: self.open_champion_search("instalock"),
             3: lambda: self.open_champion_search("autoban"),
             4: self.open_ragequeue,
-            5: self.open_profile_icon,
-            6: self.open_client_icon,
-            7: self.open_background_search,
-            8: self.open_riot_id,
-            9: self.open_badges,
-            10: self.open_status,
-            11: self.run_lobby_reveal,
-            12: self.confirm_restart,
-            13: self.toggle_chat,
-            14: self.prepare_remove_friends,
-            15: self.open_settings,
-            16: self.open_help,
+            5: self.open_auto_role_swap,
+            6: self.open_profile_icon,
+            7: self.open_client_icon,
+            8: self.open_background_search,
+            9: self.open_riot_id,
+            10: self.open_badges,
+            11: self.open_status,
+            12: self.run_lobby_reveal,
+            13: self.confirm_restart,
+            14: self.toggle_chat,
+            15: self.prepare_remove_friends,
+            16: self.open_settings,
+            17: self.open_help,
         }
         actions[number]()
 
@@ -675,7 +698,13 @@ class TiamatApp(App):
                 self.refresh_feature_states()
             else:
                 self.open_ragequeue()
-        elif number == 13:
+        elif number == 5:
+            if self.role_swap.enabled:
+                self.role_swap.disable()
+                self.refresh_feature_states()
+            else:
+                self.open_auto_role_swap()
+        elif number == 14:
             self.toggle_chat()
 
     def toggle_auto_accept(self):
@@ -759,11 +788,32 @@ class TiamatApp(App):
             lambda _result: f"Ragequeue enabled for {self.ragequeue.queue_name}",
         )
 
+    def open_auto_role_swap(self):
+        positions = [(name, position) for position, name in POSITION_NAMES.items()]
+        self.push_screen(
+            AutoRoleSwapScreen(
+                positions,
+                self.role_swap.preferences,
+                self.role_swap.retry_declined,
+            ),
+            self.save_auto_role_swap,
+        )
+
+    def save_auto_role_swap(self, values):
+        if not values:
+            return
+        preferences, retry = values
+        self.run_feature_action(
+            "Saving Auto Role Swap",
+            lambda: self.role_swap.configure(preferences, retry),
+            "",
+        )
+
     def open_profile_icon(self):
         self.push_screen(
             InputFormScreen(
                 "Profile Icon",
-                "Enter the numeric profile icon ID.",
+                "",
                 [("icon", "Icon ID", "For example: 29", "")],
                 "Change icon",
                 self.validate_icon_form,
@@ -775,7 +825,7 @@ class TiamatApp(App):
         self.push_screen(
             InputFormScreen(
                 "Client-Only Icon",
-                "Enter an icon ID to display only in the League Client.",
+                "Only you see this icon, and only in the League Client.",
                 [("icon", "Icon ID", "For example: 29", "")],
                 "Change icon",
                 self.validate_icon_form,
@@ -797,7 +847,7 @@ class TiamatApp(App):
     def open_background_search(self):
         screen = SearchScreen(
             "Profile Background",
-            "Search by champion or skin name.",
+            "Champion or skin name",
             [],
             loading_message="Loading skins...",
         )
@@ -832,7 +882,7 @@ class TiamatApp(App):
         self.push_screen(
             InputFormScreen(
                 "Riot ID",
-                "Enter the new game name and tag.",
+                "",
                 [
                     ("name", "Game name", "Up to 16 characters", "", 16),
                     ("tag", "Tag", "Up to 5 characters", "", 5),
@@ -897,6 +947,21 @@ class TiamatApp(App):
             lambda: change_status(status),
             "Status message updated",
         )
+
+    def action_open_profile(self, riot_id):
+        provider = self.config.get("lobby_reveal", {}).get("provider", "porofessor")
+        if provider not in REVEAL_PROVIDERS:
+            provider = "porofessor"
+        api = self.champion_automation.rengar
+
+        def open_profile():
+            response = api.lcu_request("GET", "/riotclient/region-locale", "")
+            region = response.json().get("webRegion", "") if response.status_code == 200 else ""
+            if not region:
+                raise RuntimeError("Could not read the account region")
+            webbrowser.open(build_profile_url(provider, region, riot_id))
+
+        self.run_feature_action(f"Opening {riot_id}", open_profile, "")
 
     def run_lobby_reveal(self):
         provider = self.config.get("lobby_reveal", {}).get(
@@ -976,7 +1041,7 @@ class TiamatApp(App):
                 "Restart UX",
             ),
             lambda confirmed: self.run_feature_action(
-                "Restarting Client UX", restart, "Client UX restart requested"
+                "Restarting Client UX", restart, "Client UX is restarting"
             )
             if confirmed
             else None,

@@ -54,12 +54,6 @@ Screen {
     padding: 1 1 0 2;
 }
 
-.panel-heading {
-    height: 2;
-    color: $muted;
-    text-style: bold;
-}
-
 #feature-list {
     height: 1fr;
     background: transparent;
@@ -146,6 +140,13 @@ Screen {
 #live-panel {
     height: 1fr;
     overflow-y: auto;
+    /* Player names open their profile; underline them only on hover. */
+    link-style: none;
+    link-color: $text;
+    link-background: transparent;
+    link-style-hover: underline;
+    link-color-hover: $accent;
+    link-background-hover: transparent;
 }
 
 #shortcut-bar {
@@ -198,6 +199,7 @@ DialogScreen {
 
 .dialog-title {
     height: 1;
+    margin-bottom: 1;
     text-style: bold;
 }
 
@@ -262,6 +264,15 @@ DialogScreen {
 
 .dialog-actions Button:focus {
     text-style: bold underline;
+}
+
+.champion-match {
+    height: 1;
+    color: $success;
+}
+
+.champion-match.no-match {
+    color: $accent;
 }
 
 .form-error {
@@ -366,6 +377,29 @@ DialogScreen {
     background: $elevated;
     color: $accent;
     text-style: bold;
+}
+
+.role-row {
+    height: 3;
+}
+
+.role-label {
+    width: 10;
+    height: 3;
+    color: $muted;
+    content-align: left middle;
+}
+
+.role-row .role-label:last-of-type {
+    margin-left: 2;
+}
+
+.role-select {
+    width: 1fr;
+}
+
+.role-retry {
+    margin-top: 1;
 }
 
 .positionless-selected .position-field {

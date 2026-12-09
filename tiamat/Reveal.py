@@ -1,5 +1,5 @@
 import webbrowser
-from urllib.parse import quote
+from urllib.parse import quote, quote_plus
 
 from ClientState import resolve_team_riot_ids
 from Rengar import Rengar
@@ -54,6 +54,26 @@ def build_reveal_url(provider, region, summoner_names):
     players = quote(",".join(ugg_names), safe=",")
     ugg_region = UGG_REGIONS.get(region, region)
     return f"https://u.gg/lol/multisearch?summoners={players}&region={ugg_region}"
+
+
+def build_profile_url(provider, region, riot_id):
+    """URL of one player's profile on the chosen Multi-Search website."""
+    if provider not in REVEAL_PROVIDERS:
+        raise ValueError("Unsupported Multi-Search provider")
+    region = region.lower()
+    game_name, separator, tag_line = riot_id.rpartition("#")
+    if not separator:
+        game_name, tag_line = riot_id, ""
+    if provider == "opgg":
+        slug = quote(f"{game_name}-{tag_line}" if tag_line else game_name, safe="")
+        return f"https://op.gg/lol/summoners/{region}/{slug}"
+    if provider == "ugg":
+        slug = quote(f"{game_name}-{tag_line}" if tag_line else game_name, safe="")
+        return f"https://u.gg/lol/profile/{UGG_REGIONS.get(region, region)}/{slug}/overview"
+    # Porofessor only has live-game pages, which are empty during champion
+    # select, and links its profiles to League of Graphs, from the same team.
+    slug = "-".join(quote_plus(part) for part in (game_name, tag_line) if part)
+    return f"https://www.leagueofgraphs.com/summoner/{region}/{slug}"
 
 
 def reveal(provider="porofessor", rengar=None, open_browser=True):

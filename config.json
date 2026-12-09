@@ -1,21 +1,21 @@
 {
     "instalock": {
-        "enabled": false,
-        "champion": "Random",
-        "fallback_champion": null,
+        "enabled": true,
+        "champion": "Rengar",
+        "fallback_champion": "Gwen",
         "delay_seconds": 0.3
     },
     "autoban": {
-        "enabled": false,
-        "champion": "None",
+        "enabled": true,
+        "champion": "Katarina",
         "delay_seconds": 0.3
     },
     "auto_accept": {
-        "enabled": false,
+        "enabled": true,
         "delay_seconds": 0.0
     },
     "lobby_reveal": {
-        "provider": "ugg"
+        "provider": "opgg"
     },
     "notifications": {
         "info": false,
@@ -25,10 +25,22 @@
     "updates": {
         "check_on_startup": true
     },
+    "interface": {
+        "show_footer": false,
+        "collapsed_sections": []
+    },
     "ragequeue": {
         "enabled": false,
         "queue_id": 420,
-        "first_position": "JUNGLE",
-        "second_position": "MIDDLE"
+        "first_position": null,
+        "second_position": null
+    },
+    "auto_role_swap": {
+        "enabled": true,
+        "preferences": [
+            "JUNGLE",
+            "MIDDLE"
+        ],
+        "retry_declined": true
     }
 }
