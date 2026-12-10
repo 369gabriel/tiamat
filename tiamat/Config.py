@@ -55,7 +55,7 @@ DEFAULT_CONFIG = {
     "auto_role_swap": {
         "enabled": False,
         "preferences": [],
-        "retry_declined": False,
+        "retry_interval_seconds": 0,
     },
 }
 

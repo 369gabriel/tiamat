@@ -42,7 +42,7 @@ def session(my_position, swaps=(), game_id=1, team=None):
     }
 
 
-def make_automation(monkeypatch, preferences=("MIDDLE", "TOP"), retry=False):
+def make_automation(monkeypatch, preferences=("MIDDLE", "TOP"), retry=0):
     monkeypatch.setattr(role_swap_module, "save_config", lambda _config: None)
     events = []
     automation = AutoRoleSwap(
@@ -50,7 +50,7 @@ def make_automation(monkeypatch, preferences=("MIDDLE", "TOP"), retry=False):
             "auto_role_swap": {
                 "enabled": True,
                 "preferences": list(preferences),
-                "retry_declined": retry,
+                "retry_interval_seconds": retry,
             }
         },
         lambda level, message: events.append((level, message)),
@@ -145,15 +145,9 @@ def test_step_cancels_an_unanswered_request(monkeypatch):
         session("UTILITY", [(1, "AVAILABLE"), (3, "SENT")]),
         now=role_swap_module.REQUEST_TIMEOUT_SECONDS,
     )
-    assert posts(calls) == [["103", "cancel"]]
-    assert ("info", "MID did not answer the role swap") in events
-
-    # The next poll no longer shows the cancelled request, so TOP is asked.
-    automation.step(
-        session("UTILITY", [(1, "AVAILABLE"), (3, "AVAILABLE")]),
-        now=role_swap_module.REQUEST_TIMEOUT_SECONDS + 0.5,
-    )
+    # TOP is asked at once, even while the client still shows MID's request.
     assert posts(calls) == [["103", "cancel"], ["101", "request"]]
+    assert ("info", "MID did not answer the role swap") in events
 
 
 def test_step_reports_an_accepted_request(monkeypatch):
@@ -178,40 +172,122 @@ def test_step_accepts_a_better_offer_over_its_own_request(monkeypatch):
     assert ("success", "Accepted role swap to MID") in events
 
 
-def test_without_retry_it_gives_up_once(monkeypatch):
+def test_without_retry_it_asks_each_teammate_once_then_gives_up(monkeypatch):
     automation, calls, events = make_automation(monkeypatch, retry=False)
-    automation._declined = {1, 3}
+    automation._asked = {1, 3}
     automation._game_id = 1
 
-    for now in range(20):
+    for now in range(60):
         automation.step(session("UTILITY", [(1, "AVAILABLE"), (3, "AVAILABLE")]), now=now)
 
     assert posts(calls) == []
     assert events.count(("warning", "No better role swap available")) == 1
 
 
-def test_with_retry_it_asks_again_after_a_pause(monkeypatch):
-    automation, calls, events = make_automation(monkeypatch, retry=True)
-    automation._declined = {1, 3}
-    automation._game_id = 1
-    current = session("UTILITY", [(1, "AVAILABLE"), (3, "AVAILABLE")])
+def requests_over_time(automation, calls, answer_after, until=40):
+    """Run the loop every 0.5s; each request is declined ``answer_after`` seconds later."""
+    sent_at = {}
+    asked = []
+    now = 0.0
+    while now <= until:
+        states = []
+        for cell in (1, 3):
+            if cell in sent_at and now - sent_at[cell] < answer_after:
+                states.append((cell, "SENT"))
+            else:
+                sent_at.pop(cell, None)
+                states.append((cell, "AVAILABLE"))
+        calls.clear()
+        automation.step(session("UTILITY", states), now=now)
+        for cell, verb in posts(calls):
+            cell = int(cell) - 100
+            if verb == "request":
+                sent_at[cell] = now
+                asked.append((now, cell))
+            elif verb == "cancel":
+                sent_at.pop(cell, None)
+        now += 0.5
+    return asked
 
-    automation.step(current, now=0)
-    automation.step(current, now=role_swap_module.RETRY_PAUSE_SECONDS - 1)
-    assert posts(calls) == []
 
-    automation.step(current, now=role_swap_module.RETRY_PAUSE_SECONDS)
-    automation.step(current, now=role_swap_module.RETRY_PAUSE_SECONDS + 0.5)
-    assert posts(calls) == [["103", "request"]]
+@pytest.mark.parametrize("answer_after", [0.5, 3, 99])
+@pytest.mark.parametrize("interval", [10, 20, 30])
+def test_with_retry_each_teammate_is_asked_on_a_fixed_interval(monkeypatch, interval, answer_after):
+    automation, calls, events = make_automation(monkeypatch, retry=interval)
+
+    asked = requests_over_time(automation, calls, answer_after, until=60)
+
+    # However fast they decline, MID is asked again exactly every interval.
+    mid = [now for now, cell in asked if cell == 3]
+    assert mid == [interval * round_ for round_ in range(60 // interval + 1)]
+    # TOP is asked in the time left in each round, on the same interval.
+    top = [now for now, cell in asked if cell == 1]
+    assert top and all(later - earlier == interval for earlier, later in zip(top, top[1:]))
     assert not any(level == "warning" for level, _ in events)
 
 
-def test_a_new_game_forgets_declines(monkeypatch):
+@pytest.mark.parametrize("answer_after", [3, 7, 99])
+def test_a_short_interval_cuts_slow_requests_but_keeps_its_rhythm(monkeypatch, answer_after):
+    automation, calls, _events = make_automation(monkeypatch, retry=5)
+
+    asked = requests_over_time(automation, calls, answer_after, until=41)
+
+    # A request still open when the round ends is cancelled, and MID is asked
+    # again as soon as the client frees it: at most one poll late, never drifting.
+    mid = [now for now, cell in asked if cell == 3]
+    for round_, asked_at in enumerate(mid):
+        assert 5 * round_ <= asked_at <= 5 * round_ + role_swap_module.POLL_SECONDS
+    assert len(mid) == 9
+
+
+def test_with_retry_an_unanswered_request_keeps_the_same_interval(monkeypatch):
+    automation, calls, _events = make_automation(monkeypatch, preferences=("MIDDLE",), retry=10)
+
+    # Nobody ever answers: each request is cancelled after the timeout.
+    asked = requests_over_time(automation, calls, answer_after=99, until=30)
+
+    assert [now for now, _cell in asked] == [0, 10, 20, 30]
+
+
+def test_a_refused_request_waits_for_the_interval(monkeypatch):
+    automation, calls, _events = make_automation(monkeypatch, preferences=("MIDDLE",), retry=10)
+    automation.rengar.lcu_request = lambda method, endpoint, body: (
+        calls.append((method, endpoint)) or FakeResponse(status_code=400)
+    )
+
+    for now in range(0, 25):
+        automation.step(session("UTILITY", [(3, "AVAILABLE")]), now=now)
+
+    assert [verb for _cell, verb in posts(calls)] == ["request"] * 3
+
+
+def test_a_request_sent_by_hand_does_not_stall_the_loop(monkeypatch):
+    automation, calls, events = make_automation(monkeypatch)
+    automation._game_id = 1
+    stuck = session("UTILITY", [(1, "AVAILABLE"), (3, "SENT")])
+
+    automation.step(stuck, now=0)
+    automation.step(stuck, now=role_swap_module.REQUEST_TIMEOUT_SECONDS - 1)
+    assert posts(calls) == []
+
+    automation.step(stuck, now=role_swap_module.REQUEST_TIMEOUT_SECONDS)
+    assert posts(calls) == [["103", "cancel"]]
+
+    # MID is the better role, so it is asked as soon as the client frees it.
+    automation.step(
+        session("UTILITY", [(1, "AVAILABLE"), (3, "AVAILABLE")]),
+        now=role_swap_module.REQUEST_TIMEOUT_SECONDS + 0.5,
+    )
+    assert posts(calls) == [["103", "cancel"], ["103", "request"]]
+    assert not any("did not answer" in message for _level, message in events)
+
+
+def test_a_new_game_forgets_who_was_asked(monkeypatch):
     automation, calls, _events = make_automation(monkeypatch)
-    automation._declined = {3}
+    automation._asked = {3}
     automation._game_id = 1
 
-    automation.step(session("UTILITY", [(3, "AVAILABLE")], game_id=2), now=0)
+    automation.step(session("UTILITY", [(3, "AVAILABLE")], game_id=2), now=1)
     assert posts(calls) == [["103", "request"]]
 
 
@@ -246,13 +322,13 @@ def test_configure_validates_and_enables(monkeypatch):
     with pytest.raises(ValueError):
         automation.configure(["TOP", "JUNGLE", "MIDDLE"])
 
-    automation.configure(["MIDDLE", "TOP"], retry_declined=True)
+    automation.configure(["MIDDLE", "TOP"], retry_interval=15)
     assert automation.enabled
     assert automation.label == "MID > TOP"
     assert automation.config["auto_role_swap"] == {
         "enabled": True,
         "preferences": ["MIDDLE", "TOP"],
-        "retry_declined": True,
+        "retry_interval_seconds": 15,
     }
     assert ("success", "Auto Role Swap configured: MID > TOP") in events
 
@@ -266,3 +342,24 @@ def test_saved_config_keeps_only_primary_and_secondary(monkeypatch):
         monkeypatch, preferences=("MIDDLE", "TOP", "JUNGLE", "MIDDLE", "FILL")
     )
     assert automation.preferences == ["MIDDLE", "TOP"]
+
+
+def test_retry_interval_is_kept_between_5_and_30_seconds_or_off(monkeypatch):
+    for saved, expected in ((0, 0), (None, 0), ("x", 0), (2, 5), (12, 12), (90, 30)):
+        automation, _calls, _events = make_automation(monkeypatch, retry=saved)
+        assert automation.retry_interval == expected
+
+
+def test_old_on_off_setting_becomes_the_default_interval(monkeypatch):
+    monkeypatch.setattr(role_swap_module, "save_config", lambda _config: None)
+    config = {"auto_role_swap": {
+        "enabled": True,
+        "preferences": ["MIDDLE"],
+        "retry_declined": True,
+        "retry_interval_seconds": 0,  # added by the new defaults
+    }}
+    automation = AutoRoleSwap(config)
+    assert automation.retry_interval == role_swap_module.DEFAULT_RETRY_INTERVAL
+
+    automation.save_settings()
+    assert "retry_declined" not in config["auto_role_swap"]

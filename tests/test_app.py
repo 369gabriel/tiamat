@@ -1133,7 +1133,11 @@ def test_autoban_uses_the_same_champion_field_as_instalock(monkeypatch):
         assert "No champion matches" in str(app.screen.query_one("#form-error", Static).render())
 
         champion.value = "lux"
+        # Buttons ignore a second click during their press animation.
+        await pilot.pause(0.3)
         await pilot.click("#submit")
+        # The dialog closes first, and only then starts the save worker.
+        await pilot.pause()
         await app.workers.wait_for_complete()
         await pilot.pause()
         assert automation.auto_ban_champion == "Lux"
@@ -1327,6 +1331,7 @@ def test_auto_role_swap_dialog_saves_preferences(monkeypatch):
         # Start from no saved roles, whatever config.json holds.
         app.role_swap.preferences = []
         app.role_swap.enabled = False
+        app.role_swap.retry_interval = 0
         await pilot.press("5", "enter")
         await pilot.pause()
 
@@ -1339,14 +1344,23 @@ def test_auto_role_swap_dialog_saves_preferences(monkeypatch):
         assert "only once" in str(screen.query_one("#form-error", Static).render())
 
         screen.query_one("#role-2", Select).value = "TOP"
-        screen.query_one("#retry-declined", ToggleSwitch).value = True
+        retry = screen.query_one("#retry-interval")
+        assert str(retry.render()).strip() == "<  OFF   >"
+        retry.focus()
+        await pilot.press("right")
+        assert retry.value == 5
+        await pilot.press("end")
+        assert retry.value == 30
+        await pilot.press("left")
+        assert retry.value == 29
         screen.query_one("#submit", Button).press()
         await pilot.pause()
 
         assert len(app.screen_stack) == 1
         assert app.role_swap.enabled
         assert app.role_swap.preferences == ["MIDDLE", "TOP"]
-        assert app.role_swap.retry_declined is True
+        assert app.role_swap.retry_interval == 29
+        assert "asks again every 29s" in app.query_one("#live-panel", LivePanel).plain_text()
         assert str(app.query_one("#state-5", Static).render()) == "MID > TOP"
 
         await pilot.press("5", "enter")

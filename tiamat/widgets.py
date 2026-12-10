@@ -427,9 +427,12 @@ def _player_name(member):
     if not member.name:
         return Text("hidden", style=MUTED)
     style = Style.parse(f"bold {TEXT}" if member.is_local else TEXT)
-    # Clicking a name opens that player's profile.
+    # Clicking a name opens that player's profile. The link is a span on the
+    # name only, so the table's padding after it is not underlined on hover.
     link = Style(meta={"@click": f"app.open_profile({member.name!r})"})
-    return Text(member.name, style=style + link)
+    text = Text()
+    text.append(member.name, style=style + link)
+    return text
 
 
 def _marker(member):

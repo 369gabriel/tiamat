@@ -123,7 +123,7 @@ Ragequeue supports League queues plus TFT Normal, Ranked, Hyper Roll, and Double
 
 Configuration supports Porofessor, OP.GG, and U.GG for Multi-Search, plus independent `0-2s` delays for Auto Accept, Instalock, and AutoBan. The footer with the key hints can be hidden there too; press `?` to see the keys at any time.
 
-Auto Role Swap takes a primary role and an optional secondary role. In champion select it asks the teammate in your primary role to swap, then the one in your secondary role if that request is declined or goes unanswered. It never asks for a role you like less than your current one, does nothing when you already have your primary role, and accepts incoming swaps that improve your role. Turn on **Keep asking after declines** to ask everyone again after a short pause instead of stopping.
+Auto Role Swap takes a primary role and an optional secondary role. In champion select it asks the teammate in your primary role to swap, then the one in your secondary role if that request is declined or goes unanswered. It never asks for a role you like less than your current one, does nothing when you already have your primary role, and accepts incoming swaps that improve your role. Set **Ask again if declined** to a delay from 5 to 30 seconds to keep asking instead of stopping: every time that delay passes it asks for your primary role again, then for your secondary role in the time left, however quickly teammates answer. A request still unanswered when the delay ends is cancelled.
 
 Instalock lets you select a main champion and an optional fallback. The fallback is disabled by default and can be cleared by selecting **Disabled**. If neither champion is available, Tiamat notifies you to pick manually.
 

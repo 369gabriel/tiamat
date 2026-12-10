@@ -367,12 +367,21 @@ DialogScreen {
     text-align: center;
 }
 
+.choice-stepper {
+    width: 14;
+    height: 1;
+    color: $text;
+    text-align: center;
+}
+
 .delay-stepper:hover,
+.choice-stepper:hover,
 .toggle-switch:hover {
     background: $elevated;
 }
 
 .toggle-switch:focus,
+.choice-stepper:focus,
 .delay-stepper:focus {
     background: $elevated;
     color: $accent;

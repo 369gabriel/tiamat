@@ -64,6 +64,48 @@ class DelayStepper(Static, can_focus=True):
             self.action_increase()
 
 
+class ChoiceStepper(Static, can_focus=True):
+    """Steps through a fixed list of ``(label, value)`` options with left/right."""
+
+    BINDINGS = [
+        Binding("left", "step(-1)", "Previous", show=False),
+        Binding("right", "step(1)", "Next", show=False),
+        Binding("home", "first", "First", show=False),
+        Binding("end", "last", "Last", show=False),
+    ]
+    index = reactive(0)
+
+    def __init__(self, options, value, id):
+        super().__init__(id=id, classes="choice-stepper")
+        self.options = list(options)
+        values = [option_value for _label, option_value in self.options]
+        self.index = values.index(value) if value in values else 0
+
+    @property
+    def value(self):
+        return self.options[self.index][1]
+
+    def validate_index(self, index):
+        return min(len(self.options) - 1, max(0, index))
+
+    def watch_index(self, index):
+        self.update(f"<  {self.options[index][0]:^4}  >")
+
+    def action_step(self, change):
+        self.index += change
+
+    def action_first(self):
+        self.index = 0
+
+    def action_last(self):
+        self.index = len(self.options) - 1
+
+    def on_click(self, event):
+        event.stop()
+        self.focus()
+        self.action_step(-1 if event.x < self.size.width / 2 else 1)
+
+
 class ToggleSwitch(Static, can_focus=True):
     BINDINGS = [
         Binding("enter", "toggle", "Toggle", show=False),
@@ -116,7 +158,7 @@ class DialogScreen(ModalScreen):
             fields = [
                 field
                 for field in self.query(
-                    "Input, Select, TextArea, OptionList, DelayStepper, ToggleSwitch"
+                    "Input, Select, TextArea, OptionList, DelayStepper, ToggleSwitch, ChoiceStepper"
                 )
                 if field.display and not field.disabled
             ]
@@ -130,6 +172,7 @@ class DialogScreen(ModalScreen):
             isinstance(focused, Input)
             or isinstance(focused, DelayStepper)
             or isinstance(focused, ToggleSwitch)
+            or isinstance(focused, ChoiceStepper)
             or (
                 isinstance(focused, EnterSelect)
                 and not focused.expanded
@@ -142,7 +185,7 @@ class DialogScreen(ModalScreen):
                 fields = [
                     field
                     for field in self.query(
-                        "Input, Select, TextArea, OptionList, DelayStepper, ToggleSwitch"
+                        "Input, Select, TextArea, OptionList, DelayStepper, ToggleSwitch, ChoiceStepper"
                     )
                     if field.display and not field.disabled
                 ]
@@ -657,11 +700,12 @@ class RagequeueScreen(DialogScreen):
 class AutoRoleSwapScreen(DialogScreen):
     SLOTS = ("Primary", "Secondary")
 
-    def __init__(self, position_options, preferences, retry_declined):
+    def __init__(self, position_options, preferences, retry_interval, retry_options):
         super().__init__()
         self.position_options = position_options
         self.preferences = list(preferences)
-        self.retry_declined = retry_declined
+        self.retry_interval = retry_interval
+        self.retry_options = retry_options
 
     def slot_value(self, index):
         if index < len(self.preferences):
@@ -689,8 +733,8 @@ class AutoRoleSwapScreen(DialogScreen):
                             compact=True,
                         )
             with Horizontal(classes="setting-row role-retry"):
-                yield Label("Keep asking after declines", classes="setting-name")
-                yield ToggleSwitch(self.retry_declined, id="retry-declined")
+                yield Label("Ask again if declined", classes="setting-name")
+                yield ChoiceStepper(self.retry_options, self.retry_interval, id="retry-interval")
             yield Label("", id="form-error", classes="form-error")
             with Horizontal(classes="dialog-actions"):
                 yield Button("Cancel", id="cancel", compact=True)
@@ -715,7 +759,7 @@ class AutoRoleSwapScreen(DialogScreen):
                 "Each role can be chosen only once."
             )
             return
-        retry = self.query_one("#retry-declined", ToggleSwitch).value
+        retry = self.query_one("#retry-interval", ChoiceStepper).value
         self.dismiss((preferences, retry))
 
 

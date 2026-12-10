@@ -1,13 +1,13 @@
 {
     "instalock": {
-        "enabled": true,
+        "enabled": false,
         "champion": "Rengar",
         "fallback_champion": "Gwen",
         "delay_seconds": 0.3
     },
     "autoban": {
         "enabled": true,
-        "champion": "Katarina",
+        "champion": "Master Yi",
         "delay_seconds": 0.3
     },
     "auto_accept": {
@@ -36,11 +36,12 @@
         "second_position": null
     },
     "auto_role_swap": {
-        "enabled": true,
+        "enabled": false,
         "preferences": [
             "JUNGLE",
             "MIDDLE"
         ],
+        "retry_interval_seconds": 0,
         "retry_declined": true
     }
 }

@@ -7,7 +7,12 @@ from textual.containers import Horizontal, Vertical
 from textual.widgets import Label, ListView, Static
 
 from AutoAccept import AutoAccept
-from AutoRoleSwap import POSITION_NAMES, AutoRoleSwap
+from AutoRoleSwap import (
+    MAX_RETRY_INTERVAL,
+    MIN_RETRY_INTERVAL,
+    POSITION_NAMES,
+    AutoRoleSwap,
+)
 from Backgrounds import change_profile_background, fetch_all_champion_skins
 from Badges import change_profile_badges
 from ClientState import DISCONNECTED, ClientSnapshot, ClientStateMonitor
@@ -441,8 +446,14 @@ class TiamatApp(App):
             ("Instalock", instalock),
             ("AutoBan", self.feature_state(3)),
             ("Ragequeue", self.feature_state(4)),
-            ("Auto Role Swap", self.feature_state(5)),
+            ("Auto Role Swap", self.role_swap_summary()),
         )
+
+    def role_swap_summary(self):
+        summary = self.feature_state(5)
+        if summary and self.role_swap.retry_interval:
+            summary += f"  (asks again every {self.role_swap.retry_interval}s)"
+        return summary
 
     def render_live_panel(self):
         if not self.is_mounted:
@@ -794,7 +805,11 @@ class TiamatApp(App):
             AutoRoleSwapScreen(
                 positions,
                 self.role_swap.preferences,
-                self.role_swap.retry_declined,
+                self.role_swap.retry_interval,
+                [("OFF", 0)] + [
+                    (f"{seconds}s", seconds)
+                    for seconds in range(MIN_RETRY_INTERVAL, MAX_RETRY_INTERVAL + 1)
+                ],
             ),
             self.save_auto_role_swap,
         )
