@@ -98,7 +98,7 @@ class TiamatApp(App):
 
     def compose(self) -> ComposeResult:
         with Horizontal(id="header"):
-            yield Static("", id="version")
+            yield Static(f"v{__version__}", id="version")
             yield Static(self.account_text, id="connection")
 
         collapsed = self.collapsed_sections()

@@ -800,6 +800,8 @@ def test_update_available_shows_notice_and_u_opens_release(monkeypatch):
 
     async def check(app, pilot):
         app.notify = Mock()
+        # The header always shows the running version.
+        assert str(app.query_one("#version", Static).render()) == f"v{app_module.__version__}"
         await pilot.press("u")
         assert opened == []
 
