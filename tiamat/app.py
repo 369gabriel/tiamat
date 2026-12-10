@@ -21,6 +21,7 @@ from disconnect_reconnect_chat import Chat
 from Icons import change_profile_icon
 from Iconsclient import icon_client
 from InstalockAutoban import InstalockAutoban
+from LeagueProcess import find_league_processes, kill_league, start_league
 from RageQueue import RageQueue
 from RemoveFriends import get_friends, remove_all_friends
 from Rengar import Rengar, find_league_client_credentials
@@ -427,7 +428,7 @@ class TiamatApp(App):
             return self.role_swap.label if self.role_swap.enabled else ""
         if number == 12:
             return self.reveal_provider_name()
-        if number == 14:
+        if number == 16:
             state = self.chat.return_state() if self.chat else ""
             return "OFFLINE" if state == "OFFLINE" else ""
         return ""
@@ -614,8 +615,9 @@ class TiamatApp(App):
         success_message,
         on_success=None,
         on_error=None,
+        requires_connection=True,
     ):
-        if not self.require_connection():
+        if requires_connection and not self.require_connection():
             return
         progress = self.set_timer(
             PROGRESS_NOTICE_SECONDS,
@@ -677,10 +679,12 @@ class TiamatApp(App):
             11: self.open_status,
             12: self.run_lobby_reveal,
             13: self.confirm_restart,
-            14: self.toggle_chat,
-            15: self.prepare_remove_friends,
-            16: self.open_settings,
-            17: self.open_help,
+            14: self.confirm_kill_league,
+            15: self.confirm_start_league,
+            16: self.toggle_chat,
+            17: self.prepare_remove_friends,
+            18: self.open_settings,
+            19: self.open_help,
         }
         actions[number]()
 
@@ -691,31 +695,38 @@ class TiamatApp(App):
             return
         if number == 1:
             self.toggle_auto_accept()
+        # Space and right click turn a module on with its saved settings;
+        # the dialog opens only when nothing has been saved yet.
         elif number == 2:
-            if self.champion_automation.instalock_enabled:
-                self.champion_automation.toggle_instalock()
-                self.refresh_feature_states()
-            else:
-                self.open_champion_search("instalock")
+            # A saved Instalock always has a champion, "Random" by default.
+            self.champion_automation.toggle_instalock()
+            self.refresh_feature_states()
         elif number == 3:
-            if self.champion_automation.auto_ban_enabled:
-                self.champion_automation.toggle_auto_ban()
+            automation = self.champion_automation
+            if automation.auto_ban_enabled or automation.has_auto_ban_champion:
+                automation.toggle_auto_ban()
                 self.refresh_feature_states()
             else:
                 self.open_champion_search("autoban")
         elif number == 4:
             if self.ragequeue.enabled:
                 self.ragequeue.disable()
-                self.refresh_feature_states()
+            elif self.ragequeue.has_saved_settings:
+                self.ragequeue.enable()
             else:
                 self.open_ragequeue()
+                return
+            self.refresh_feature_states()
         elif number == 5:
             if self.role_swap.enabled:
                 self.role_swap.disable()
-                self.refresh_feature_states()
+            elif self.role_swap.preferences:
+                self.role_swap.enable()
             else:
                 self.open_auto_role_swap()
-        elif number == 14:
+                return
+            self.refresh_feature_states()
+        elif number == 16:
             self.toggle_chat()
 
     def toggle_auto_accept(self):
@@ -1057,6 +1068,54 @@ class TiamatApp(App):
             )
             if confirmed
             else None,
+        )
+
+    def confirm_kill_league(self):
+        if not find_league_processes(include_riot_client=True):
+            self.add_activity("info", "League and the Riot Client are not running")
+            return
+        self.push_screen(
+            ConfirmScreen(
+                "Kill League",
+                "The League Client, the Riot Client and any game in progress "
+                "will close at once.",
+                "Kill League",
+            ),
+            lambda confirmed: self.kill_league() if confirmed else None,
+        )
+
+    def kill_league(self):
+        self.run_feature_action(
+            "Closing League",
+            kill_league,
+            lambda closed: (
+                "League and the Riot Client closed"
+                if closed
+                else "League and the Riot Client were not running"
+            ),
+            requires_connection=False,
+        )
+
+    def confirm_start_league(self):
+        if not find_league_processes():
+            self.start_league()
+            return
+        self.push_screen(
+            ConfirmScreen(
+                "Start League",
+                "League is already running. It will close, along with the Riot "
+                "Client and any game in progress, and start again.",
+                "Restart League",
+            ),
+            lambda confirmed: self.start_league() if confirmed else None,
+        )
+
+    def start_league(self):
+        self.run_feature_action(
+            "Starting League",
+            start_league,
+            lambda closed: "League is restarting" if closed else "League is starting",
+            requires_connection=False,
         )
 
     def toggle_chat(self):

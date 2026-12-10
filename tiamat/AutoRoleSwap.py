@@ -189,6 +189,15 @@ class AutoRoleSwap:
         settings["retry_interval_seconds"] = self.retry_interval
         settings.pop("retry_declined", None)
 
+    def enable(self):
+        """Turn on with the saved roles."""
+        if not self.preferences:
+            raise ValueError("Choose at least one role")
+        self.enabled = True
+        self._reset_session()
+        self.save_settings()
+        self.on_event("info", f"Auto Role Swap enabled: {self.label}")
+
     def disable(self):
         self.enabled = False
         self._reset_session()

@@ -107,6 +107,26 @@ class RageQueue:
         self._save_settings()
         self.on_event("success", f"Ragequeue configured for {self.queue_name}")
 
+    @property
+    def has_saved_settings(self):
+        """True when the saved queue can start without asking anything."""
+        if not self.requires_positions(self.queue_id):
+            return True
+        return bool(
+            self.first_position
+            and self.second_position
+            and self.first_position != self.second_position
+        )
+
+    def enable(self):
+        """Turn on with the saved queue and positions."""
+        if not self.has_saved_settings:
+            raise ValueError("Choose the positions first")
+        self.enabled = True
+        self._start_requested = True
+        self._save_settings()
+        self.on_event("info", f"Ragequeue enabled for {self.queue_name}")
+
     def disable(self):
         self.enabled = False
         self._armed = False

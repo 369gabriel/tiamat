@@ -259,18 +259,26 @@ class InstalockAutoban:
                 self.on_event("error", f"Champion select monitor: {error}")
                 time.sleep(1)
 
+    @property
+    def has_auto_ban_champion(self):
+        return bool(self.auto_ban_champion) and self.auto_ban_champion != "None"
+
     def toggle_instalock(self):
         self.instalock_enabled = not self.instalock_enabled
         self.save_settings()
-        state = "enabled" if self.instalock_enabled else "disabled"
-        self.on_event("info", f"Instalock {state}")
+        if self.instalock_enabled:
+            self.on_event("info", f"Instalock enabled for {self.instalock_champion}")
+        else:
+            self.on_event("info", "Instalock disabled")
         return self.instalock_enabled
 
     def toggle_auto_ban(self):
         self.auto_ban_enabled = not self.auto_ban_enabled
         self.save_settings()
-        state = "enabled" if self.auto_ban_enabled else "disabled"
-        self.on_event("info", f"AutoBan {state}")
+        if self.auto_ban_enabled:
+            self.on_event("info", f"AutoBan enabled for {self.auto_ban_champion}")
+        else:
+            self.on_event("info", "AutoBan disabled")
         return self.auto_ban_enabled
 
     def stop(self):

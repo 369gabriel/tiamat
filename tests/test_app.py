@@ -52,12 +52,14 @@ def test_app_mounts_grouped_numbered_interface():
             app.query_one("#connection").region.right
             == header.content_region.right
         )
-        assert len(app.query(FeatureItem)) == 17
+        assert len(app.query(FeatureItem)) == 19
         assert app.query_one("#feature-1", FeatureItem).feature.title == "Auto Accept"
         assert app.query_one("#feature-5", FeatureItem).feature.title == "Auto Role Swap"
-        assert app.query_one("#feature-15", FeatureItem).feature.title == "Remove All Friends"
-        assert app.query_one("#feature-16", FeatureItem).feature.title == "Configuration"
-        assert app.query_one("#feature-17", FeatureItem).feature.title == "Help"
+        assert app.query_one("#feature-14", FeatureItem).feature.title == "Kill League"
+        assert app.query_one("#feature-15", FeatureItem).feature.title == "Start League"
+        assert app.query_one("#feature-17", FeatureItem).feature.title == "Remove All Friends"
+        assert app.query_one("#feature-18", FeatureItem).feature.title == "Configuration"
+        assert app.query_one("#feature-19", FeatureItem).feature.title == "Help"
         assert app.query_one("#feature-12", FeatureItem).feature.title == "Multi-Search"
         assert "League Client not detected" in str(
             app.query_one("#connection", Static).render()
@@ -135,7 +137,7 @@ def test_settings_open_without_league_and_save_live(monkeypatch):
     async def check(app, pilot):
         assert not app.connected
         app.config.setdefault("lobby_reveal", {})["provider"] = "porofessor"
-        await pilot.press("1", "6", "enter")
+        await pilot.press("1", "8", "enter")
         await pilot.pause()
 
         assert isinstance(app.screen, SettingsScreen)
@@ -167,7 +169,7 @@ def test_settings_open_without_league_and_save_live(monkeypatch):
 
 def test_settings_steppers_clamp_and_reset_defaults():
     async def check(app, pilot):
-        await pilot.press("1", "6", "enter")
+        await pilot.press("1", "8", "enter")
         await pilot.pause()
 
         auto_accept = app.screen.query_one("#auto-accept-delay", DelayStepper)
@@ -364,18 +366,18 @@ def test_compact_terminal_uses_single_pane_layout():
     ("size", "two_columns", "spaced"),
     [
         ((120, 40), False, True),
-        ((120, 32), False, True),
-        ((120, 31), False, False),
+        ((120, 34), False, True),
+        ((120, 33), False, False),
+        ((120, 32), False, False),
         ((120, 30), False, False),
-        ((120, 28), False, False),
-        ((120, 27), True, True),
-        ((86, 28), False, False),
+        ((120, 29), True, True),
+        ((86, 30), False, False),
         ((85, 40), True, True),
         ((80, 24), True, True),
         ((80, 20), True, True),
         ((80, 19), True, False),
         ((72, 19), True, False),
-        ((71, 28), False, False),
+        ((71, 30), False, False),
     ],
 )
 def test_every_module_is_visible_without_scrolling(size, two_columns, spaced):
@@ -434,12 +436,12 @@ def test_two_column_navigation_stays_in_column_and_switches_sideways():
         assert await press("right") == 12
         assert await press("up") == 12
         assert await press("down", "down") == 14
-        assert await press("left") == 4
+        assert await press("left") == 3
         assert await press(*["down"] * 10) == 11
-        assert await press("l") == 17
-        assert await press("down") == 17
-        assert await press("k") == 16
-        assert await press("h") == 6
+        assert await press("l") == 19
+        assert await press("down") == 19
+        assert await press("k") == 18
+        assert await press("h") == 8
 
     run_app_test(check, size=(80, 19))
 
@@ -461,10 +463,10 @@ def test_right_column_modules_can_be_clicked():
     async def check(app, pilot):
         activated = []
         app.activate_feature = activated.append
-        assert await pilot.click("#feature-17")
+        assert await pilot.click("#feature-19")
         await pilot.pause()
-        assert app.selected_feature_number == 17
-        assert activated == [17]
+        assert app.selected_feature_number == 19
+        assert activated == [19]
 
     run_app_test(check, size=(80, 21))
 
@@ -472,7 +474,7 @@ def test_right_column_modules_can_be_clicked():
 def test_resizing_changes_columns_and_keeps_the_selection():
     async def check(app, pilot):
         menu = app.query_one(FeatureList)
-        app.select_feature(15)
+        app.select_feature(17)
         for size, two_columns in (
             ((80, 21), True),
             ((120, 40), False),
@@ -482,7 +484,7 @@ def test_resizing_changes_columns_and_keeps_the_selection():
             await pilot.resize_terminal(*size)
             await pilot.pause()
             assert menu.two_columns is two_columns
-            assert app.selected_feature_number == 15
+            assert app.selected_feature_number == 17
             assert menu.max_scroll_y == 0
             right = app.query_one("#feature-12").region.x
             left = app.query_one("#feature-1").region.x
@@ -556,7 +558,7 @@ def test_section_button_collapses_and_expands(saved_sections, size, category):
             if item.category == category
         }
         assert section_button(app, category) == COLLAPSED_ARROW
-        assert visible_modules(app) == [n for n in range(1, 18) if n not in hidden]
+        assert visible_modules(app) == [n for n in range(1, 20) if n not in hidden]
         assert saved_sections == [[category]]
         for item in menu.children:
             if item.display:
@@ -566,7 +568,7 @@ def test_section_button_collapses_and_expands(saved_sections, size, category):
         await pilot.click(section(app, category).query_one(".category-label"))
         await pilot.pause()
         assert section_button(app, category) == EXPANDED_ARROW
-        assert visible_modules(app) == list(range(1, 18))
+        assert visible_modules(app) == list(range(1, 20))
         assert saved_sections == [[category], []]
         assert activated == toggled == []
 
@@ -601,7 +603,7 @@ def test_collapsed_section_works_from_the_keyboard(saved_sections, size):
             await pilot.pause()
             # The highlight moves to the heading, never to a hidden module.
             assert menu.highlighted_child is section(app, "AUTOMATION")
-            assert visible_modules(app) == list(range(6, 18))
+            assert visible_modules(app) == list(range(6, 20))
 
             await pilot.press("up")
             await pilot.pause()
@@ -614,7 +616,7 @@ def test_collapsed_section_works_from_the_keyboard(saved_sections, size):
 
             await pilot.press(expand)
             await pilot.pause()
-            assert visible_modules(app) == list(range(1, 18))
+            assert visible_modules(app) == list(range(1, 20))
             assert menu.highlighted_child.id == "feature-1"
             assert app.selected_feature_number == 1
 
@@ -704,7 +706,7 @@ def test_collapsed_sections_are_restored_on_startup(saved_sections):
         assert section_button(app, "AUTOMATION") == COLLAPSED_ARROW
         assert section_button(app, "SOCIAL") == COLLAPSED_ARROW
         assert section_button(app, "SETTINGS") == EXPANDED_ARROW
-        assert visible_modules(app) == [6, 7, 8, 9, 10, 11, 12, 13, 16, 17]
+        assert visible_modules(app) == [6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 18, 19]
         assert menu.highlighted_child is section(app, "AUTOMATION")
 
         # Nothing hidden can be toggled before the first key press either.
@@ -723,7 +725,7 @@ def test_collapsed_sections_are_restored_on_startup(saved_sections):
 @pytest.mark.parametrize("value", [None, "AUTOMATION", {"AUTOMATION": True}, [3, None, []]])
 def test_invalid_collapsed_sections_are_ignored(value):
     async def check(app, _pilot):
-        assert visible_modules(app) == list(range(1, 18))
+        assert visible_modules(app) == list(range(1, 20))
 
     run_app_test(check, collapsed=value)
 
@@ -736,10 +738,10 @@ def test_collapsed_sections_survive_resizing_and_saving_settings(saved_sections)
             await pilot.resize_terminal(*size)
             await pilot.pause()
             assert menu.highlighted_child is section(app, "AUTOMATION")
-            assert visible_modules(app) == list(range(6, 18))
+            assert visible_modules(app) == list(range(6, 20))
             assert menu.max_scroll_y == 0
 
-        await pilot.press("1", "6", "enter")
+        await pilot.press("1", "8", "enter")
         await pilot.pause()
         app.screen.query_one("#show-footer", ToggleSwitch).value = False
         app.screen.query_one("#submit", Button).focus()
@@ -822,7 +824,7 @@ def test_settings_save_notification_toggles(monkeypatch):
 
     async def check(app, pilot):
         app.config["notifications"] = {"info": True, "warning": True, "error": True}
-        await pilot.press("1", "6", "enter")
+        await pilot.press("1", "8", "enter")
         await pilot.pause()
         app.screen.query_one("#notify-info", ToggleSwitch).value = False
         app.screen.query_one("#notify-error", ToggleSwitch).value = False
@@ -851,7 +853,7 @@ def test_settings_hide_and_restore_the_footer(monkeypatch):
 
     async def check(app, pilot):
         async def save(change):
-            await pilot.press("1", "6", "enter")
+            await pilot.press("1", "8", "enter")
             await pilot.pause()
             change()
             app.screen.query_one("#submit", Button).focus()
@@ -878,7 +880,7 @@ def test_settings_hide_and_restore_the_footer(monkeypatch):
             assert switch().value is False
             app.screen.query_one("#reset", Button).press()
 
-        await pilot.press("1", "6", "enter")
+        await pilot.press("1", "8", "enter")
         await pilot.pause()
         reset()
         await pilot.pause()
@@ -894,7 +896,7 @@ def test_settings_hide_and_restore_the_footer(monkeypatch):
 
 @pytest.mark.parametrize(
     ("size", "two_columns"),
-    [((120, 30), False), ((120, 27), False), ((120, 26), True), ((80, 18), True)],
+    [((120, 32), False), ((120, 29), False), ((120, 28), True), ((80, 18), True)],
 )
 def test_hidden_footer_gives_its_space_to_the_menu(size, two_columns):
     async def check(app, pilot):
@@ -1040,7 +1042,7 @@ def test_chat_becomes_available_after_failing_at_startup(monkeypatch, account_re
             raise AssertionError(f"timed out, attempts {attempts}")
 
         def chat_state():
-            return str(app.query_one("#state-14", Static).render())
+            return str(app.query_one("#state-16", Static).render())
 
         worker = app.run_worker(app.connection_loop, thread=True)
         try:
@@ -1251,10 +1253,10 @@ def test_ragequeue_actions_remain_reachable_in_short_terminal():
 def test_help_module_and_question_mark_open_help_without_league():
     async def check(app, pilot):
         assert not app.connected
-        await pilot.press("1", "7", "enter")
+        await pilot.press("1", "9", "enter")
         await pilot.pause()
         assert isinstance(app.screen, HelpScreen)
-        assert len(app.screen.query(".help-entry")) == 18  # 17 modules + keyboard
+        assert len(app.screen.query(".help-entry")) == 20  # 19 modules + keyboard
         await pilot.press("escape")
         await pilot.pause()
         assert len(app.screen_stack) == 1
@@ -1428,7 +1430,7 @@ def test_configuration_sets_the_role_swap_retry_delay(monkeypatch):
         app.role_swap.preferences = ["MIDDLE", "TOP"]
         app.role_swap.enabled = True
         app.role_swap.retry_interval = 0
-        await pilot.press("1", "6", "enter")
+        await pilot.press("1", "8", "enter")
         await pilot.pause()
 
         retry = app.screen.query_one("#role-swap-retry")
@@ -1450,11 +1452,209 @@ def test_configuration_sets_the_role_swap_retry_delay(monkeypatch):
         assert "asks again every 29s" in app.query_one("#live-panel", LivePanel).plain_text()
 
         # Reset turns retrying off.
-        await pilot.press("1", "6", "enter")
+        await pilot.press("1", "8", "enter")
         await pilot.pause()
         assert app.screen.query_one("#role-swap-retry").value == 29
         app.screen.query_one("#reset", Button).press()
         await pilot.pause()
         assert app.screen.query_one("#role-swap-retry").value == 0
+
+    run_app_test(check)
+
+
+def test_space_turns_modules_on_with_their_saved_settings(monkeypatch):
+    import AutoRoleSwap as role_swap_module
+    import InstalockAutoban as champion_module
+    import RageQueue as ragequeue_module
+
+    for module in (role_swap_module, champion_module, ragequeue_module):
+        monkeypatch.setattr(module, "save_config", lambda _config: None)
+
+    async def check(app, pilot):
+        app.connected = True
+        automation = app.champion_automation
+        automation.instalock_enabled = False
+        automation.instalock_champion = "Ahri"
+        automation.auto_ban_enabled = False
+        automation.auto_ban_champion = "Lux"
+        app.ragequeue.enabled = False
+        app.ragequeue.queue_id = 420
+        app.ragequeue.first_position = "MIDDLE"
+        app.ragequeue.second_position = "TOP"
+        app.role_swap.enabled = False
+        app.role_swap.preferences = ["JUNGLE", "MIDDLE"]
+
+        for number in (2, 3, 4, 5):
+            app.select_feature(number)
+            await pilot.press("space")
+            await pilot.pause()
+            assert len(app.screen_stack) == 1, f"module {number} opened a dialog"
+
+        assert automation.instalock_enabled and automation.instalock_champion == "Ahri"
+        assert automation.auto_ban_enabled and automation.auto_ban_champion == "Lux"
+        assert app.ragequeue.enabled
+        assert (app.ragequeue.first_position, app.ragequeue.second_position) == ("MIDDLE", "TOP")
+        assert app.role_swap.enabled and app.role_swap.preferences == ["JUNGLE", "MIDDLE"]
+        assert str(app.query_one("#state-5", Static).render()) == "JGL > MID"
+
+        # Space again turns each one off, keeping the saved settings.
+        for number in (2, 3, 4, 5):
+            app.select_feature(number)
+            await pilot.press("space")
+            await pilot.pause()
+        assert not automation.instalock_enabled
+        assert not automation.auto_ban_enabled
+        assert not app.ragequeue.enabled
+        assert not app.role_swap.enabled
+        assert app.role_swap.preferences == ["JUNGLE", "MIDDLE"]
+
+    run_app_test(check)
+
+
+@pytest.mark.parametrize("number", [4, 5])
+def test_space_opens_the_dialog_when_nothing_is_saved(monkeypatch, number):
+    import AutoRoleSwap as role_swap_module
+    import RageQueue as ragequeue_module
+
+    for module in (role_swap_module, ragequeue_module):
+        monkeypatch.setattr(module, "save_config", lambda _config: None)
+
+    async def check(app, pilot):
+        app.connected = True
+        app.ragequeue.enabled = False
+        app.ragequeue.queue_id = 420
+        app.ragequeue.first_position = None
+        app.ragequeue.second_position = None
+        app.role_swap.enabled = False
+        app.role_swap.preferences = []
+
+        app.select_feature(number)
+        await pilot.press("space")
+        await pilot.pause()
+
+        assert len(app.screen_stack) == 2
+        assert not app.ragequeue.enabled
+        assert not app.role_swap.enabled
+
+    run_app_test(check)
+
+
+def test_space_opens_the_autoban_dialog_when_no_champion_is_saved():
+    async def check(app, pilot):
+        app.connected = True
+        app.champion_automation.auto_ban_enabled = False
+        app.champion_automation.auto_ban_champion = "None"
+        opened = []
+        app.open_champion_search = opened.append
+
+        app.select_feature(3)
+        await pilot.press("space")
+        await pilot.pause()
+
+        assert opened == ["autoban"]
+        assert not app.champion_automation.auto_ban_enabled
+
+    run_app_test(check)
+
+
+async def wait_for_workers(app, pilot):
+    await app.workers.wait_for_complete()
+    await pilot.pause()
+
+
+def league_process_calls(monkeypatch, running, riot_client=()):
+    calls = []
+    monkeypatch.setattr(
+        app_module,
+        "find_league_processes",
+        lambda include_riot_client=False: list(running)
+        + (list(riot_client) if include_riot_client else []),
+    )
+    monkeypatch.setattr(
+        app_module, "kill_league", lambda: calls.append("kill") or len(running)
+    )
+    monkeypatch.setattr(
+        app_module, "start_league", lambda: calls.append("start") or len(running)
+    )
+    return calls
+
+
+def test_kill_league_without_league_running_only_says_so(monkeypatch):
+    calls = league_process_calls(monkeypatch, [])
+
+    async def check(app, pilot):
+        notices = []
+        app.add_activity = lambda level, message: notices.append((level, message))
+        await pilot.press("1", "4", "enter")
+        await pilot.pause()
+
+        assert len(app.screen_stack) == 1
+        assert calls == []
+        assert notices == [("info", "League and the Riot Client are not running")]
+
+    run_app_test(check)
+
+
+@pytest.mark.parametrize("confirm", [True, False])
+def test_kill_league_asks_first_and_works_without_a_connection(monkeypatch, confirm):
+    calls = league_process_calls(monkeypatch, ["LeagueClient.exe"])
+
+    async def check(app, pilot):
+        assert not app.connected
+        await pilot.press("1", "4", "enter")
+        await pilot.pause()
+        assert app.screen.query_one("#confirm", Button).label.plain == "Kill League"
+
+        await pilot.click("#confirm" if confirm else "#cancel")
+        await wait_for_workers(app, pilot)
+
+        assert len(app.screen_stack) == 1
+        assert calls == (["kill"] if confirm else [])
+
+    run_app_test(check)
+
+
+def test_kill_league_offers_to_close_a_riot_client_running_alone(monkeypatch):
+    calls = league_process_calls(monkeypatch, [], ["RiotClientServices.exe"])
+
+    async def check(app, pilot):
+        await pilot.press("1", "4", "enter")
+        await pilot.pause()
+        await pilot.click("#confirm")
+        await wait_for_workers(app, pilot)
+
+        assert calls == ["kill"]
+
+    run_app_test(check)
+
+
+def test_start_league_launches_at_once_when_league_is_closed(monkeypatch):
+    # An open Riot Client alone is no reason to ask.
+    calls = league_process_calls(monkeypatch, [], ["RiotClientServices.exe"])
+
+    async def check(app, pilot):
+        assert not app.connected
+        await pilot.press("1", "5", "enter")
+        await wait_for_workers(app, pilot)
+
+        assert len(app.screen_stack) == 1
+        assert calls == ["start"]
+
+    run_app_test(check)
+
+
+def test_start_league_asks_before_restarting_a_running_client(monkeypatch):
+    calls = league_process_calls(monkeypatch, ["LeagueClient.exe"])
+
+    async def check(app, pilot):
+        await pilot.press("1", "5", "enter")
+        await pilot.pause()
+        assert app.screen.query_one("#confirm", Button).label.plain == "Restart League"
+        assert calls == []
+
+        await pilot.click("#confirm")
+        await wait_for_workers(app, pilot)
+
+        assert calls == ["start"]
 
     run_app_test(check)

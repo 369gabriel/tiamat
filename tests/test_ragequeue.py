@@ -366,3 +366,33 @@ def test_enabled_ragequeue_starts_on_initial_eligible_phase(phase):
         ("POST", "/lol-lobby/v2/lobby/matchmaking/search", ""),
         ("GET", "/lol-gameflow/v1/gameflow-phase", ""),
     ]
+
+
+def test_enable_uses_the_saved_queue_and_positions(monkeypatch):
+    monkeypatch.setattr(ragequeue_module, "save_config", lambda _config: None)
+    config = {"ragequeue": {
+        "enabled": False, "queue_id": 420,
+        "first_position": "MIDDLE", "second_position": "TOP",
+    }}
+    events = []
+    ragequeue = RageQueue(config, lambda level, message: events.append((level, message)))
+    assert ragequeue.has_saved_settings
+
+    ragequeue.enable()
+
+    assert ragequeue.enabled
+    assert config["ragequeue"]["enabled"] is True
+    assert config["ragequeue"]["first_position"] == "MIDDLE"
+    assert events[-1][0] == "info" and "enabled" in events[-1][1]
+
+
+def test_ranked_queue_without_positions_cannot_be_enabled(monkeypatch):
+    monkeypatch.setattr(ragequeue_module, "save_config", lambda _config: None)
+    ragequeue = RageQueue({"ragequeue": {"enabled": False, "queue_id": 420}})
+    assert not ragequeue.has_saved_settings
+    with pytest.raises(ValueError):
+        ragequeue.enable()
+    assert not ragequeue.enabled
+
+    aram = RageQueue({"ragequeue": {"enabled": False, "queue_id": 450}})
+    assert aram.has_saved_settings

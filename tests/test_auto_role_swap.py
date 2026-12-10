@@ -365,3 +365,20 @@ def test_old_on_off_setting_becomes_the_default_interval(monkeypatch):
 
     automation.save_settings()
     assert "retry_declined" not in config["auto_role_swap"]
+
+
+def test_enable_uses_the_saved_roles(monkeypatch):
+    automation, _calls, events = make_automation(monkeypatch)
+    automation.enabled = False
+
+    automation.enable()
+
+    assert automation.enabled
+    assert automation.config["auto_role_swap"]["enabled"] is True
+    assert ("info", "Auto Role Swap enabled: MID > TOP") in events
+
+    automation.preferences = []
+    automation.enabled = False
+    with pytest.raises(ValueError):
+        automation.enable()
+    assert not automation.enabled

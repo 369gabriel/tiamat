@@ -31,6 +31,8 @@ Use at your own risk, as some features might violate Riot Games' Terms of Servic
 ### Utility
 * Multi-Search
 * Restart Client UX
+* Kill League: closes the League Client, the game and the Riot Client
+* Start League: launches League, closing the running League and Riot Client first if needed
 * Disconnect from chat (toggle offline)
 
 ## 🚀 Installation
@@ -84,14 +86,14 @@ uv run pytest
 | `Up` / `Down` or `j` / `k` | Navigate modules |
 | `Left` / `Right` or `h` / `l` | Switch columns when the menu shows two |
 | `Enter` | Open or run the selected module |
-| `Space` | Toggle the selected automation |
+| `Space` | Turn the selected automation on with its saved settings, or off |
 | `c` | Collapse or expand the current section |
 | `/` | Search modules |
-| `1` through `17`, then `Enter` | Open or run a module directly |
+| `1` through `19`, then `Enter` | Open or run a module directly |
 | `99`, then `Enter` or `q` | Exit |
 | `Esc` | Close a form or confirmation |
 | Left click | Open or run a module |
-| Right click | Toggle an automation |
+| Right click | Turn an automation on with its saved settings, or off |
 | Click a section heading (`▾` / `▸`) | Collapse or expand the section |
 
 
@@ -112,10 +114,12 @@ uv run pytest
 | `11` | Customization | Status Message |
 | `12` | Game Tools | Multi-Search |
 | `13` | Game Tools | Restart Client UX |
-| `14` | Social | Disconnect Chat |
-| `15` | Social | Remove All Friends |
-| `16` | Settings | Configuration |
-| `17` | Settings | Help |
+| `14` | Game Tools | Kill League |
+| `15` | Game Tools | Start League |
+| `16` | Social | Disconnect Chat |
+| `17` | Social | Remove All Friends |
+| `18` | Settings | Configuration |
+| `19` | Settings | Help |
 
 Configuration forms validate input inline. Destructive actions require confirmation before execution, and network work runs in the background so the interface remains responsive.
 

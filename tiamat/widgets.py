@@ -48,10 +48,12 @@ FEATURES = (
     Feature(11, "CUSTOMIZATION", "Status Message", "Updates the multiline status displayed to your friends.", "configure"),
     Feature(12, "GAME TOOLS", "Multi-Search", "Opens everyone in the current champion select on the multi-search website chosen in Configuration."),
     Feature(13, "GAME TOOLS", "Restart Client UX", "Restarts the League Client interface without closing the game.", destructive=True),
-    Feature(14, "SOCIAL", "Disconnect Chat", "Appears offline by suspending the Riot chat connection.", "toggle"),
-    Feature(15, "SOCIAL", "Remove All Friends", "Permanently removes every friend from the account.", destructive=True),
-    Feature(16, "SETTINGS", "Configuration", "Configures Multi-Search, automation delays, Auto Role Swap retries, notifications, updates and the footer.", "configure"),
-    Feature(17, "SETTINGS", "Help", "Lists every module, what it does and its controls.", "info"),
+    Feature(14, "GAME TOOLS", "Kill League", "Closes the League Client, the game and the Riot Client, even when they are frozen.", destructive=True),
+    Feature(15, "GAME TOOLS", "Start League", "Launches League of Legends, closing the running League and Riot Client first if they are open.", destructive=True),
+    Feature(16, "SOCIAL", "Disconnect Chat", "Appears offline by suspending the Riot chat connection.", "toggle"),
+    Feature(17, "SOCIAL", "Remove All Friends", "Permanently removes every friend from the account.", destructive=True),
+    Feature(18, "SETTINGS", "Configuration", "Configures Multi-Search, automation delays, Auto Role Swap retries, notifications, updates and the footer.", "configure"),
+    Feature(19, "SETTINGS", "Help", "Lists every module, what it does and its controls.", "info"),
 )
 
 # Solid triangles: common Windows terminal fonts lack a matching thin pair.
@@ -60,7 +62,7 @@ COLLAPSED_ARROW = "▸"
 CATEGORIES = tuple(dict.fromkeys(feature.category for feature in FEATURES))
 MAX_FEATURE_NUMBER = max(feature.number for feature in FEATURES)
 # Modules that work without a League Client connection.
-OFFLINE_FEATURES = frozenset({16, 17})
+OFFLINE_FEATURES = frozenset({14, 15, 18, 19})
 
 # Categories shown in the right-hand column when the menu has two columns.
 RIGHT_COLUMN_CATEGORIES = frozenset({"GAME TOOLS", "SOCIAL", "SETTINGS"})
@@ -102,7 +104,7 @@ def feature_controls(feature):
     elif feature.kind == "configure":
         controls = "ENTER  configure"
         if feature.number in {2, 3, 4, 5}:
-            controls += "   SPACE  enable / disable"
+            controls += "   SPACE  enable with saved settings / disable"
     elif feature.kind == "info":
         controls = "ENTER  open"
     else:
