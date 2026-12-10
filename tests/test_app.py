@@ -1344,23 +1344,14 @@ def test_auto_role_swap_dialog_saves_preferences(monkeypatch):
         assert "only once" in str(screen.query_one("#form-error", Static).render())
 
         screen.query_one("#role-2", Select).value = "TOP"
-        retry = screen.query_one("#retry-interval")
-        assert str(retry.render()).strip() == "<  OFF   >"
-        retry.focus()
-        await pilot.press("right")
-        assert retry.value == 5
-        await pilot.press("end")
-        assert retry.value == 30
-        await pilot.press("left")
-        assert retry.value == 29
+        assert not screen.query("#retry-interval")  # the delay is in Configuration
         screen.query_one("#submit", Button).press()
         await pilot.pause()
 
         assert len(app.screen_stack) == 1
         assert app.role_swap.enabled
         assert app.role_swap.preferences == ["MIDDLE", "TOP"]
-        assert app.role_swap.retry_interval == 29
-        assert "asks again every 29s" in app.query_one("#live-panel", LivePanel).plain_text()
+        assert app.role_swap.retry_interval == 0
         assert str(app.query_one("#state-5", Static).render()) == "MID > TOP"
 
         await pilot.press("5", "enter")
@@ -1423,5 +1414,45 @@ def test_clicking_a_champ_select_name_opens_the_profile(monkeypatch, hidden_name
         await app.workers.wait_for_complete()
         await pilot.pause()
         assert opened == ["https://op.gg/lol/summoners/br/Jo%20O%27Neil-BR1"]
+
+    run_app_test(check)
+
+
+def test_configuration_sets_the_role_swap_retry_delay(monkeypatch):
+    saved = []
+    monkeypatch.setattr(app_module, "save_config", lambda config: saved.append(config))
+
+    async def check(app, pilot):
+        app.role_swap.preferences = ["MIDDLE", "TOP"]
+        app.role_swap.enabled = True
+        app.role_swap.retry_interval = 0
+        await pilot.press("1", "6", "enter")
+        await pilot.pause()
+
+        retry = app.screen.query_one("#role-swap-retry")
+        assert str(retry.render()).strip() == "<  OFF   >"
+        retry.focus()
+        await pilot.press("right")
+        assert retry.value == 5
+        await pilot.press("end")
+        assert retry.value == 30
+        await pilot.press("left")
+        assert retry.value == 29
+        app.screen.query_one("#submit", Button).press()
+        await pilot.pause()
+
+        assert len(app.screen_stack) == 1
+        assert app.role_swap.retry_interval == 29
+        assert app.config["auto_role_swap"]["retry_interval_seconds"] == 29
+        assert saved
+        assert "asks again every 29s" in app.query_one("#live-panel", LivePanel).plain_text()
+
+        # Reset turns retrying off.
+        await pilot.press("1", "6", "enter")
+        await pilot.pause()
+        assert app.screen.query_one("#role-swap-retry").value == 29
+        app.screen.query_one("#reset", Button).press()
+        await pilot.pause()
+        assert app.screen.query_one("#role-swap-retry").value == 0
 
     run_app_test(check)

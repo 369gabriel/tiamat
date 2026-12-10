@@ -427,10 +427,14 @@ class SettingsScreen(DialogScreen):
         notifications=None,
         check_updates=True,
         show_footer=True,
+        role_swap_retry=0,
+        role_swap_retry_options=(("OFF", 0),),
     ):
         super().__init__()
         self.provider = provider
         self.delays = delays
+        self.role_swap_retry = role_swap_retry
+        self.role_swap_retry_options = role_swap_retry_options
         self.check_updates = check_updates
         self.show_footer = show_footer
         self.notifications = notifications or dict(
@@ -465,6 +469,14 @@ class SettingsScreen(DialogScreen):
                 yield Label("AutoBan", classes="setting-name")
                 yield DelayStepper(
                     self.delays["autoban"], id="autoban-delay"
+                )
+            yield Label("AUTO ROLE SWAP", classes="settings-section")
+            with Horizontal(classes="setting-row"):
+                yield Label("Ask again if declined", classes="setting-name")
+                yield ChoiceStepper(
+                    self.role_swap_retry_options,
+                    self.role_swap_retry,
+                    id="role-swap-retry",
                 )
             yield Label("NOTIFICATIONS", classes="settings-section")
             with Horizontal(classes="setting-row"):
@@ -506,6 +518,7 @@ class SettingsScreen(DialogScreen):
                 self.query_one(f"#{toggle_id}", ToggleSwitch).value = value
             self.query_one("#check-updates", ToggleSwitch).value = True
             self.query_one("#show-footer", ToggleSwitch).value = True
+            self.query_one("#role-swap-retry", ChoiceStepper).action_first()
             self.query_one("#reveal-provider", Select).focus()
             return
         self.dismiss(
@@ -528,6 +541,9 @@ class SettingsScreen(DialogScreen):
                     "#check-updates", ToggleSwitch
                 ).value,
                 "show_footer": self.query_one("#show-footer", ToggleSwitch).value,
+                "role_swap_retry": self.query_one(
+                    "#role-swap-retry", ChoiceStepper
+                ).value,
             }
         )
 
@@ -700,12 +716,10 @@ class RagequeueScreen(DialogScreen):
 class AutoRoleSwapScreen(DialogScreen):
     SLOTS = ("Primary", "Secondary")
 
-    def __init__(self, position_options, preferences, retry_interval, retry_options):
+    def __init__(self, position_options, preferences):
         super().__init__()
         self.position_options = position_options
         self.preferences = list(preferences)
-        self.retry_interval = retry_interval
-        self.retry_options = retry_options
 
     def slot_value(self, index):
         if index < len(self.preferences):
@@ -732,9 +746,6 @@ class AutoRoleSwapScreen(DialogScreen):
                             classes="role-select",
                             compact=True,
                         )
-            with Horizontal(classes="setting-row role-retry"):
-                yield Label("Ask again if declined", classes="setting-name")
-                yield ChoiceStepper(self.retry_options, self.retry_interval, id="retry-interval")
             yield Label("", id="form-error", classes="form-error")
             with Horizontal(classes="dialog-actions"):
                 yield Button("Cancel", id="cancel", compact=True)
@@ -759,8 +770,7 @@ class AutoRoleSwapScreen(DialogScreen):
                 "Each role can be chosen only once."
             )
             return
-        retry = self.query_one("#retry-interval", ChoiceStepper).value
-        self.dismiss((preferences, retry))
+        self.dismiss(preferences)
 
 
 class BadgeScreen(DialogScreen):

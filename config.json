@@ -41,7 +41,6 @@
             "JUNGLE",
             "MIDDLE"
         ],
-        "retry_interval_seconds": 0,
-        "retry_declined": true
+        "retry_interval_seconds": 5
     }
 }

@@ -166,7 +166,7 @@ class AutoRoleSwap:
         settings.pop("retry_declined", None)
         save_config(self.config)
 
-    def configure(self, preferences, retry_interval=0):
+    def configure(self, preferences):
         chosen = [position for position in preferences if position]
         if not chosen:
             raise ValueError("Choose at least one role")
@@ -177,11 +177,17 @@ class AutoRoleSwap:
         if len(set(chosen)) != len(chosen):
             raise ValueError("Each role can be chosen only once")
         self.preferences = chosen
-        self.retry_interval = normalize_retry_interval(retry_interval)
         self.enabled = True
         self._reset_session()
         self.save_settings()
         self.on_event("success", f"Auto Role Swap configured: {self.label}")
+
+    def set_retry_interval(self, seconds):
+        """Set the retry delay; the caller saves the shared config."""
+        self.retry_interval = normalize_retry_interval(seconds)
+        settings = self.config.setdefault("auto_role_swap", {})
+        settings["retry_interval_seconds"] = self.retry_interval
+        settings.pop("retry_declined", None)
 
     def disable(self):
         self.enabled = False

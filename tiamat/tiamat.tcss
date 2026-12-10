@@ -407,10 +407,6 @@ DialogScreen {
     width: 1fr;
 }
 
-.role-retry {
-    margin-top: 1;
-}
-
 .positionless-selected .position-field {
     display: none;
 }

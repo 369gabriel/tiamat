@@ -50,7 +50,7 @@ FEATURES = (
     Feature(13, "GAME TOOLS", "Restart Client UX", "Restarts the League Client interface without closing the game.", destructive=True),
     Feature(14, "SOCIAL", "Disconnect Chat", "Appears offline by suspending the Riot chat connection.", "toggle"),
     Feature(15, "SOCIAL", "Remove All Friends", "Permanently removes every friend from the account.", destructive=True),
-    Feature(16, "SETTINGS", "Configuration", "Configures Multi-Search, automation delays, notifications, updates and the footer.", "configure"),
+    Feature(16, "SETTINGS", "Configuration", "Configures Multi-Search, automation delays, Auto Role Swap retries, notifications, updates and the footer.", "configure"),
     Feature(17, "SETTINGS", "Help", "Lists every module, what it does and its controls.", "info"),
 )
 

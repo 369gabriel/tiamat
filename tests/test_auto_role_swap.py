@@ -322,9 +322,11 @@ def test_configure_validates_and_enables(monkeypatch):
     with pytest.raises(ValueError):
         automation.configure(["TOP", "JUNGLE", "MIDDLE"])
 
-    automation.configure(["MIDDLE", "TOP"], retry_interval=15)
+    automation.set_retry_interval(15)
+    automation.configure(["MIDDLE", "TOP"])
     assert automation.enabled
     assert automation.label == "MID > TOP"
+    # Saving the roles keeps the retry delay set in Configuration.
     assert automation.config["auto_role_swap"] == {
         "enabled": True,
         "preferences": ["MIDDLE", "TOP"],

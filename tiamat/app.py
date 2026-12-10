@@ -802,25 +802,16 @@ class TiamatApp(App):
     def open_auto_role_swap(self):
         positions = [(name, position) for position, name in POSITION_NAMES.items()]
         self.push_screen(
-            AutoRoleSwapScreen(
-                positions,
-                self.role_swap.preferences,
-                self.role_swap.retry_interval,
-                [("OFF", 0)] + [
-                    (f"{seconds}s", seconds)
-                    for seconds in range(MIN_RETRY_INTERVAL, MAX_RETRY_INTERVAL + 1)
-                ],
-            ),
+            AutoRoleSwapScreen(positions, self.role_swap.preferences),
             self.save_auto_role_swap,
         )
 
-    def save_auto_role_swap(self, values):
-        if not values:
+    def save_auto_role_swap(self, preferences):
+        if not preferences:
             return
-        preferences, retry = values
         self.run_feature_action(
             "Saving Auto Role Swap",
-            lambda: self.role_swap.configure(preferences, retry),
+            lambda: self.role_swap.configure(preferences),
             "",
         )
 
@@ -1017,6 +1008,11 @@ class TiamatApp(App):
                 notifications,
                 bool(self.config.get("updates", {}).get("check_on_startup", True)),
                 self.footer_enabled(),
+                self.role_swap.retry_interval,
+                [("OFF", 0)] + [
+                    (f"{seconds}s", seconds)
+                    for seconds in range(MIN_RETRY_INTERVAL, MAX_RETRY_INTERVAL + 1)
+                ],
             ),
             self.save_settings,
         )
@@ -1043,6 +1039,7 @@ class TiamatApp(App):
         self.config.setdefault("interface", {})["show_footer"] = settings[
             "show_footer"
         ]
+        self.role_swap.set_retry_interval(settings.get("role_swap_retry", 0))
         save_config(self.config)
         self.update_layout(self.size)
         self.add_activity("success", "Configuration saved")
